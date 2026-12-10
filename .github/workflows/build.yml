@@ -1,0 +1,43 @@
+name: Build Mithi
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: marketplace/package-lock.json
+      - name: Install marketplace dependencies
+        run: npm ci
+        working-directory: marketplace
+      - name: Build marketplace
+        run: npm run build
+        working-directory: marketplace
+      - name: Check PHP syntax
+        run: git ls-files -z "*.php" | xargs -0 -r -n 1 php -l
+      - name: Package application
+        if: github.event_name != 'pull_request'
+        run: |
+          git archive --format=tar --output="$RUNNER_TEMP/mithi.tar" HEAD
+          tar -rf "$RUNNER_TEMP/mithi.tar" marketplace/dist
+          gzip "$RUNNER_TEMP/mithi.tar"
+      - name: Upload build
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mithi-build
+          path: ${{ runner.temp }}/mithi.tar.gz
+          if-no-files-found: error

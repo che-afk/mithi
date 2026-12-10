@@ -1,0 +1,515 @@
+<?php
+declare(strict_types=1);
+
+ob_start();
+register_shutdown_function(static function (): void {
+    $err = error_get_last();
+    if ($err !== null && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store');
+        }
+        echo json_encode([
+            'success' => false,
+            'message' => $err['message'] . ' in ' . basename((string) $err['file']) . ':' . (int) $err['line'],
+        ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+});
+
+require_once __DIR__ . '/../database.php';
+require_once __DIR__ . '/../Auth.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+function dashRespond(int $status, array $body): never
+{
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+function dashNextId(PDO $db, string $table): int
+{
+    $stmt = $db->query("SELECT COALESCE(MAX(id), 0) + 1 FROM `{$table}`");
+    return (int) ($stmt ? $stmt->fetchColumn() : 1);
+}
+
+function dashGenerateTrackingNo(): string
+{
+    return 'TRK-' . strtoupper(bin2hex(random_bytes(5)));
+}
+
+function dashResolveOrderStatus(PDO $db, array $candidates): string
+{
+    $col = $db->query("SHOW COLUMNS FROM orders LIKE 'status'")->fetch();
+    $type = (string) ($col['Type'] ?? '');
+
+    if (stripos($type, 'enum(') === 0) {
+        preg_match_all("/'((?:\\\\'|[^'])*)'/", $type, $matches);
+        $allowed = array_map(
+            static fn(string $v): string => str_replace("\\'", "'", $v),
+            $matches[1] ?? []
+        );
+        foreach ($candidates as $c) {
+            if (in_array($c, $allowed, true)) {
+                return $c;
+            }
+        }
+        return $allowed[0] ?? $candidates[0];
+    }
+
+    return $candidates[0];
+}
+
+function dashUpsertDelivery(
+    PDO $db,
+    int $orderId,
+    string $deliveryStatus,
+    ?string $carrier = null,
+    ?string $trackingNo = null
+): array {
+    $cleanCarrier = ($carrier !== null && trim($carrier) !== '') ? trim($carrier) : null;
+    $cleanTracking = ($trackingNo !== null && trim($trackingNo) !== '') ? trim($trackingNo) : null;
+
+    $check = $db->prepare('SELECT id, tracking_no FROM deliveries WHERE order_id = :order_id LIMIT 1');
+    $check->execute(['order_id' => $orderId]);
+    $existing = $check->fetch();
+    $existingId = (int) ($existing['id'] ?? 0);
+    $existingTracking = isset($existing['tracking_no']) && trim((string) $existing['tracking_no']) !== ''
+        ? trim((string) $existing['tracking_no'])
+        : null;
+
+    $resolvedTracking = $cleanTracking ?? $existingTracking;
+    if (
+        $resolvedTracking === null
+        && in_array($deliveryStatus, ['preparing', 'shipped', 'in_transit', 'out_for_delivery'], true)
+    ) {
+        $resolvedTracking = dashGenerateTrackingNo();
+    }
+
+    $delCols = $db->query('SHOW COLUMNS FROM deliveries')->fetchAll(PDO::FETCH_COLUMN);
+    $hasUpdatedAt = in_array('updated_at', $delCols, true);
+
+    if ($existingId > 0) {
+        $updatedSql = $hasUpdatedAt ? ', updated_at = NOW()' : '';
+        $stmt = $db->prepare("
+            UPDATE deliveries
+            SET status = :status,
+                carrier = COALESCE(:carrier, carrier),
+                tracking_no = COALESCE(:tracking_no, tracking_no),
+                shipped_at = CASE
+                    WHEN :status_ship IN ('shipped', 'in_transit', 'out_for_delivery') AND shipped_at IS NULL THEN NOW()
+                    ELSE shipped_at
+                END,
+                delivered_at = CASE
+                    WHEN :status_del = 'delivered' AND delivered_at IS NULL THEN NOW()
+                    ELSE delivered_at
+                END
+                {$updatedSql}
+            WHERE id = :id
+        ");
+        $stmt->execute([
+            'status'      => $deliveryStatus,
+            'carrier'     => $cleanCarrier,
+            'tracking_no' => $resolvedTracking,
+            'status_ship' => $deliveryStatus,
+            'status_del'  => $deliveryStatus,
+            'id'          => $existingId,
+        ]);
+        return ['delivery_id' => $existingId, 'tracking_no' => $resolvedTracking];
+    }
+
+    $nextId = dashNextId($db, 'deliveries');
+    $updatedCol = $hasUpdatedAt ? ', updated_at' : '';
+    $updatedVal = $hasUpdatedAt ? ', NOW()' : '';
+
+    $insert = $db->prepare("
+        INSERT INTO deliveries (id, order_id, carrier, tracking_no, status, shipped_at, delivered_at{$updatedCol})
+        VALUES (
+            :id,
+            :order_id,
+            :carrier,
+            :tracking_no,
+            :status,
+            CASE WHEN :status_ship IN ('shipped', 'in_transit', 'out_for_delivery') THEN NOW() ELSE NULL END,
+            CASE WHEN :status_del = 'delivered' THEN NOW() ELSE NULL END
+            {$updatedVal}
+        )
+    ");
+    $insert->execute([
+        'id'          => $nextId,
+        'order_id'    => $orderId,
+        'carrier'     => $cleanCarrier,
+        'tracking_no' => $resolvedTracking,
+        'status'      => $deliveryStatus,
+        'status_ship' => $deliveryStatus,
+        'status_del'  => $deliveryStatus,
+    ]);
+
+    return ['delivery_id' => $nextId, 'tracking_no' => $resolvedTracking];
+}
+
+function dashLogHistory(PDO $db, int $orderId, string $status, string $notes): void
+{
+    $tableCheck = $db->query("SHOW TABLES LIKE 'order_status_history'")->fetchColumn();
+    if ($tableCheck === false) {
+        return;
+    }
+
+    $cols = $db->query('SHOW COLUMNS FROM order_status_history')->fetchAll(PDO::FETCH_COLUMN);
+    $hasId = in_array('id', $cols, true);
+    $noteCol = in_array('note', $cols, true) ? 'note' : (in_array('notes', $cols, true) ? 'notes' : null);
+    $hasCreatedAt = in_array('created_at', $cols, true);
+
+    $columns = [];
+    $placeholders = [];
+    $params = ['order_id' => $orderId, 'status' => $status];
+
+    if ($hasId) {
+        $columns[] = 'id';
+        $placeholders[] = ':id';
+        $params['id'] = dashNextId($db, 'order_status_history');
+    }
+
+    $columns[] = 'order_id';
+    $placeholders[] = ':order_id';
+    $columns[] = 'status';
+    $placeholders[] = ':status';
+
+    if ($noteCol !== null) {
+        $columns[] = $noteCol;
+        $placeholders[] = ':note_val';
+        $params['note_val'] = $notes;
+    }
+
+    if ($hasCreatedAt) {
+        $columns[] = 'created_at';
+        $placeholders[] = 'NOW()';
+    }
+
+    $stmt = $db->prepare(
+        'INSERT INTO order_status_history (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $placeholders) . ')'
+    );
+    $stmt->execute($params);
+}
+
+$sessions = new SessionManager();
+$sessions->start();
+
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$rawBody = file_get_contents('php://input');
+$decodedBody = json_decode($rawBody ?: '', true);
+$requestBody = is_array($decodedBody) ? $decodedBody : $_POST;
+
+$userId = filter_var($_SESSION['user_id'] ?? null, FILTER_VALIDATE_INT);
+if ($userId === false || $userId === null || $userId <= 0) {
+    dashRespond(401, ['success' => false, 'message' => 'Please log in first.']);
+}
+
+if ($method === 'POST') {
+    $input = $requestBody;
+
+    $action = trim((string) ($input['action'] ?? $_GET['action'] ?? ''));
+    $orderRef = trim((string) ($input['order_no'] ?? $input['order_id'] ?? ''));
+
+    if ($action === '') {
+        dashRespond(400, ['success' => false, 'message' => 'Action is required.']);
+    }
+    if ($orderRef === '') {
+        dashRespond(422, ['success' => false, 'message' => 'Order number or ID is required.']);
+    }
+
+    try {
+        $db = MarketplaceDatabase::connect();
+
+        $storeStmt = $db->prepare(
+            'SELECT id FROM stores WHERE owner_id = :owner_id ORDER BY id ASC LIMIT 1'
+        );
+        $storeStmt->execute(['owner_id' => $userId]);
+        $storeId = (int) $storeStmt->fetchColumn();
+        if ($storeId <= 0) {
+            dashRespond(403, ['success' => false, 'message' => 'Seller store not found.']);
+        }
+
+        $orderStmt = $db->prepare("
+            SELECT DISTINCT o.id, o.order_no
+            FROM orders o
+            INNER JOIN order_items oi ON oi.order_id = o.id
+            INNER JOIN products p ON p.id = oi.product_id
+            WHERE (o.order_no = :order_no OR CAST(o.id AS CHAR) = :order_id_str)
+              AND p.store_id = :store_id
+            LIMIT 1
+        ");
+        $orderStmt->execute([
+            'order_no'     => $orderRef,
+            'order_id_str' => $orderRef,
+            'store_id'     => $storeId,
+        ]);
+        $orderRow = $orderStmt->fetch();
+        if (!$orderRow) {
+            dashRespond(404, ['success' => false, 'message' => 'Order not found for your store.']);
+        }
+
+        $orderId = (int) $orderRow['id'];
+        $carrier = isset($input['carrier']) && trim((string) $input['carrier']) !== ''
+            ? trim((string) $input['carrier'])
+            : null;
+        $trackingInput = isset($input['tracking_no']) && trim((string) $input['tracking_no']) !== ''
+            ? trim((string) $input['tracking_no'])
+            : null;
+        $orderCols = $db->query('SHOW COLUMNS FROM orders')->fetchAll(PDO::FETCH_COLUMN);
+        $orderUpdatedSql = in_array('updated_at', $orderCols, true) ? ', updated_at = NOW()' : '';
+
+        if ($action === 'approve_order') {
+            $orderStatus = dashResolveOrderStatus($db, ['processing', 'to_ship', 'approved', 'pending']);
+            $note = (string) ($input['note'] ?? 'Seller approved order and sent to deliveries');
+
+            $db->beginTransaction();
+            $db->prepare("UPDATE orders SET status = :status{$orderUpdatedSql} WHERE id = :id")
+                ->execute(['status' => $orderStatus, 'id' => $orderId]);
+            $deliveryInfo = dashUpsertDelivery($db, $orderId, 'preparing', $carrier, $trackingInput);
+            dashLogHistory($db, $orderId, $orderStatus, $note);
+            $db->commit();
+
+            dashRespond(200, [
+                'success' => true,
+                'message' => 'Order approved and added to deliveries.',
+                'data'    => [
+                    'order_id'        => $orderId,
+                    'order_no'        => $orderRow['order_no'],
+                    'delivery_id'     => $deliveryInfo['delivery_id'],
+                    'tracking_no'     => $deliveryInfo['tracking_no'],
+                    'order_status'    => $orderStatus,
+                    'delivery_status' => 'preparing',
+                ],
+            ]);
+        }
+
+        if ($action === 'reject_order') {
+            $orderStatus = dashResolveOrderStatus($db, ['not_approved', 'rejected', 'cancelled', 'canceled', 'pending']);
+            $note = (string) ($input['note'] ?? 'Seller marked order as not approved');
+
+            $db->beginTransaction();
+            $db->prepare("UPDATE orders SET status = :status{$orderUpdatedSql} WHERE id = :id")
+                ->execute(['status' => $orderStatus, 'id' => $orderId]);
+
+            $delStmt = $db->prepare('SELECT id, status FROM deliveries WHERE order_id = :order_id LIMIT 1');
+            $delStmt->execute(['order_id' => $orderId]);
+            $delivery = $delStmt->fetch();
+            if ($delivery) {
+                if (strtolower((string) $delivery['status']) === 'preparing') {
+                    $db->prepare('DELETE FROM deliveries WHERE id = :id')
+                        ->execute(['id' => (int) $delivery['id']]);
+                } else {
+                    $db->prepare("UPDATE deliveries SET status = 'cancelled' WHERE id = :id")
+                        ->execute(['id' => (int) $delivery['id']]);
+                }
+            }
+
+            dashLogHistory($db, $orderId, $orderStatus, $note);
+            $db->commit();
+
+            dashRespond(200, [
+                'success' => true,
+                'message' => 'Order marked as not approved in orders.',
+                'data'    => [
+                    'order_id'        => $orderId,
+                    'order_no'        => $orderRow['order_no'],
+                    'order_status'    => $orderStatus,
+                    'delivery_status' => null,
+                ],
+            ]);
+        }
+
+        if ($action === 'update_delivery_status') {
+            $deliveryStatus = strtolower(trim((string) ($input['delivery_status'] ?? $input['status'] ?? '')));
+            $allowedDeliveries = ['preparing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'cancelled'];
+            if (!in_array($deliveryStatus, $allowedDeliveries, true)) {
+                dashRespond(422, ['success' => false, 'message' => 'Invalid delivery status.']);
+            }
+
+            $mappedOrderStatus = match ($deliveryStatus) {
+                'preparing'        => dashResolveOrderStatus($db, ['processing', 'to_ship', 'approved', 'pending']),
+                'shipped',
+                'in_transit',
+                'out_for_delivery' => dashResolveOrderStatus($db, ['shipped', 'to_ship', 'processing']),
+                'delivered'        => dashResolveOrderStatus($db, ['delivered', 'completed']),
+                'cancelled'        => dashResolveOrderStatus($db, ['cancelled', 'canceled']),
+            };
+
+            $db->beginTransaction();
+            $deliveryInfo = dashUpsertDelivery(
+                $db,
+                $orderId,
+                $deliveryStatus,
+                $carrier,
+                $trackingInput
+            );
+            $db->prepare("UPDATE orders SET status = :status{$orderUpdatedSql} WHERE id = :id")
+                ->execute(['status' => $mappedOrderStatus, 'id' => $orderId]);
+            dashLogHistory(
+                $db,
+                $orderId,
+                $deliveryStatus,
+                (string) ($input['note'] ?? ('Delivery updated to ' . str_replace('_', ' ', $deliveryStatus)))
+            );
+            $db->commit();
+
+            dashRespond(200, [
+                'success' => true,
+                'message' => 'Delivery and customer order status updated.',
+                'data'    => [
+                    'order_id'        => $orderId,
+                    'order_no'        => $orderRow['order_no'],
+                    'delivery_id'     => $deliveryInfo['delivery_id'],
+                    'tracking_no'     => $deliveryInfo['tracking_no'],
+                    'order_status'    => $mappedOrderStatus,
+                    'delivery_status' => $deliveryStatus,
+                ],
+            ]);
+        }
+
+        dashRespond(400, ['success' => false, 'message' => 'Unsupported action.']);
+    } catch (Throwable $error) {
+        if (isset($db) && $db->inTransaction()) {
+            $db->rollBack();
+        }
+        error_log('Seller dashboard POST error: ' . $error->getMessage());
+        dashRespond(500, ['success' => false, 'message' => 'Could not update order or delivery: ' . $error->getMessage()]);
+    }
+}
+
+if ($method !== 'GET') {
+    header('Allow: GET, POST');
+    dashRespond(405, ['success' => false, 'message' => 'Use a GET or POST request.']);
+}
+
+try {
+    $db = MarketplaceDatabase::connect();
+
+    $storeStmt = $db->prepare(
+        'SELECT id, name, description, region, logo_url, status FROM stores WHERE owner_id = :id ORDER BY id ASC LIMIT 1'
+    );
+    $storeStmt->execute(['id' => $userId]);
+    $store = $storeStmt->fetch();
+    if ($store === false) {
+        dashRespond(200, [
+            'success' => true,
+            'data' => [
+                'store' => null,
+                'product_count' => 0,
+                'order_count' => 0,
+                'pending_orders' => 0,
+                'revenue' => 0.0,
+                'low_stock' => [],
+                'recent_orders' => [],
+            ],
+        ]);
+    }
+    $storeId = (int) $store['id'];
+
+    $productStmt = $db->prepare("SELECT COUNT(*) FROM products WHERE store_id = :s AND status <> 'inactive'");
+    $productStmt->execute(['s' => $storeId]);
+    $productCount = (int) $productStmt->fetchColumn();
+
+    $orderScope = "
+        FROM orders o
+        INNER JOIN order_items oi ON oi.order_id = o.id
+        INNER JOIN products p ON p.id = oi.product_id
+        WHERE p.store_id = :store_id
+    ";
+
+    $totalsStmt = $db->prepare(
+        "SELECT COUNT(DISTINCT o.id) AS order_count,
+                COUNT(DISTINCT CASE WHEN o.status = 'pending' THEN o.id END) AS pending_orders,
+                COALESCE(SUM(CASE WHEN o.status = 'delivered' THEN oi.subtotal ELSE 0 END), 0) AS revenue
+         {$orderScope}"
+    );
+    $totalsStmt->execute(['store_id' => $storeId]);
+    $totals = $totalsStmt->fetch() ?: ['order_count' => 0, 'pending_orders' => 0, 'revenue' => 0];
+
+    $recentStmt = $db->prepare(
+        "WITH recent_orders AS (
+             SELECT DISTINCT o.id, o.order_no, o.status, o.total, o.created_at,
+                    (SELECT MAX(d.id) FROM deliveries d WHERE d.order_id = o.id) AS delivery_id
+             {$orderScope}
+             ORDER BY o.created_at DESC, o.id DESC
+             LIMIT 5
+         )
+         SELECT o.id, o.order_no, o.status, o.total, o.created_at,
+                d.status AS delivery_status, d.carrier, d.tracking_no
+         FROM recent_orders o
+         LEFT JOIN deliveries d ON d.id = o.delivery_id
+         ORDER BY o.created_at DESC, o.id DESC"
+    );
+    $recentStmt->execute(['store_id' => $storeId]);
+    $recent = [];
+    foreach ($recentStmt->fetchAll() as $row) {
+        $recent[] = [
+            'id'              => (int) $row['id'],
+            'order_no'        => $row['order_no'],
+            'status'          => $row['status'],
+            'total'           => (float) $row['total'],
+            'created_at'      => $row['created_at'],
+            'delivery_status' => $row['delivery_status'],
+            'carrier'         => $row['carrier'],
+            'tracking_no'     => $row['tracking_no'],
+        ];
+    }
+
+    $lowStmt = $db->prepare(
+        "SELECT p.id, p.name,
+                COALESCE(SUM(i.quantity), 0) AS quantity,
+                COALESCE(MAX(i.low_stock_threshold), 5) AS threshold
+         FROM products p
+         LEFT JOIN inventory i ON i.product_id = p.id
+         WHERE p.store_id = :s AND p.status = 'active'
+         GROUP BY p.id, p.name
+         HAVING COALESCE(SUM(i.quantity), 0) <= COALESCE(MAX(i.low_stock_threshold), 5)
+         ORDER BY quantity ASC
+         LIMIT 5"
+    );
+    $lowStmt->execute(['s' => $storeId]);
+    $low = [];
+    foreach ($lowStmt->fetchAll() as $row) {
+        $low[] = [
+            'product_id' => (int) $row['id'],
+            'name'       => $row['name'],
+            'quantity'   => (int) $row['quantity'],
+            'threshold'  => (int) $row['threshold'],
+        ];
+    }
+
+    dashRespond(200, [
+        'success' => true,
+        'data' => [
+            'store' => [
+                'id'          => $storeId,
+                'name'        => $store['name'],
+                'description' => (string) ($store['description'] ?? ''),
+                'region'      => (string) ($store['region'] ?? ''),
+                'logo_url'    => (string) ($store['logo_url'] ?? ''),
+                'status'      => $store['status'],
+            ],
+            'product_count'  => $productCount,
+            'order_count'    => (int) $totals['order_count'],
+            'pending_orders' => (int) $totals['pending_orders'],
+            'revenue'        => (float) $totals['revenue'],
+            'low_stock'      => $low,
+            'recent_orders'  => $recent,
+        ],
+    ]);
+} catch (Throwable $error) {
+    error_log('Seller dashboard error: ' . $error->getMessage());
+    dashRespond(500, ['success' => false, 'message' => 'Dashboard data is temporarily unavailable.']);
+}
