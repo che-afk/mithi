@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mithi
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: DB_DSN
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSL_CA
+        value: /var/www/mithi/database/isrgrootx1.pem

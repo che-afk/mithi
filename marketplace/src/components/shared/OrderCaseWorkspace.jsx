@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '../../seller-pages/components/Icon';
-import { ordersApi } from '../../api/auth';
+import { ordersApi, workspaceApiPath } from '../../api/auth';
 import OrderItemThumb from './OrderItemThumb';
 import './OrderCaseWorkspace.css';
 
@@ -38,7 +38,7 @@ const money = value => value == null ? 'Pending' : peso.format(value);
 async function resolutionRequest(route, { id, form, token, signal } = {}) {
   const query = new URLSearchParams({ route });
   if (id != null) query.set('id', id);
-  const response = await fetch('/resolution/api.php?' + query, {
+  const response = await fetch(workspaceApiPath('/resolution/api.php') + '?' + query, {
     method: form ? 'POST' : 'GET',
     headers: form ? { 'X-CSRF-Token': token } : undefined,
     body: form,
@@ -106,7 +106,7 @@ function CaseDetails({ entry }) {
         <details key={photo}>
           <summary>View evidence {index + 1}</summary>
           <img
-            src={'/resolution/api.php?' + new URLSearchParams({ route: 'photo', id: entry.id, photo })}
+            src={workspaceApiPath('/resolution/api.php') + '?' + new URLSearchParams({ route: 'photo', id: entry.id, photo })}
             alt={'Evidence ' + (index + 1) + ' for ' + caseNumber(entry.id)}
             loading="lazy"
           />

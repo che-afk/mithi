@@ -28,6 +28,18 @@ jobs:
         working-directory: marketplace
       - name: Check PHP syntax
         run: git ls-files -z "*.php" | xargs -0 -r -n 1 php -l
+      - name: Smoke-test deployment container
+        run: |
+          docker build -t mithi-smoke .
+          docker run --detach --rm --name mithi-smoke -p 127.0.0.1:10000:10000 mithi-smoke
+          trap 'docker rm -f mithi-smoke >/dev/null 2>&1 || true' EXIT
+          base=http://127.0.0.1:10000
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "$base/healthz"
+          for page in / /seller/login /employee/employee-login.php /administrator/administrator-login.php /employee/assets/styles/brand.css; do
+            curl --fail --silent --show-error --output /dev/null "$base$page"
+          done
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H 'Origin: https://example.invalid' -X POST "$base/seller/api/login.php")
+          test "$code" = 403
       - name: Package application
         if: github.event_name != 'pull_request'
         run: |

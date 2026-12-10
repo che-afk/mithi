@@ -23,6 +23,10 @@ if ($sellerPortal && in_array($path, ['/', '/login', '/seller', '/seller/'], tru
     return true;
 }
 
+if ($sellerPortal && (str_starts_with($path, '/seller/api/') || $path === '/seller/resolution/api.php')) {
+    $path = substr($path, strlen('/seller'));
+}
+
 $api = [
     '/api/login.php' => 'login.php',
     '/api/mithi.php' => 'mithi.php',

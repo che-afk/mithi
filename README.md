@@ -13,6 +13,12 @@ A running deployment requires a PHP 8.1+ host with PDO MySQL, fileinfo and mbstr
 Route the marketplace and seller PHP API requests through the same origin as their React assets. The PHP routers and Windows launcher show the local routing layout. GitHub Pages serves static files and cannot run the PHP application. [GitHub Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
 
 
+### Deploy on Render
+
+The Render Blueprint in [render.yaml](render.yaml) builds one Docker web service from this repository. Set the database connection values in Render's environment settings and use the included CA when connecting to TiDB. The container listens on port 10000 and exposes `/healthz`.
+
+On the Render hostname, the marketplace starts at `/`, Seller Center at `/seller/login`, Employee Portal at `/employee/`, and Administrator Portal at `/administrator/`. The hosted paths use separate sign-in sessions for each workspace.
+
 ## Run with XAMPP and VS Code
 
 1. Start MySQL or MariaDB in XAMPP and select your `mithi_v2` database. For a fresh database, create it in phpMyAdmin and import [01-empty-marketplace.sql](database/migrations/01-empty-marketplace.sql). On an existing Mithi V2 database, start with the migrations that are still pending.

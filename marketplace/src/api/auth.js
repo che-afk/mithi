@@ -1,4 +1,9 @@
 export const API_BASE = '/api';
+
+export function workspaceApiPath(path) {
+  const sellerWorkspace = /^\/seller(?:\/|$)/.test(window.location.pathname);
+  return import.meta.env.VITE_MITHI_HOSTED === '1' && sellerWorkspace ? '/seller' + path : path;
+}
 const PENDING_CART_KEY = 'mithi_pending_cart';
 async function getCsrfToken() {
   const res = await sellerApi.csrf();
@@ -20,7 +25,7 @@ async function request(path, { method = 'GET', body, formData, headers } = {}) {
   let res;
   let rawText = '';
   try {
-    res = await fetch(`${API_BASE}${path}`, opts);
+    res = await fetch(workspaceApiPath(`${API_BASE}${path}`), opts);
     rawText = await res.text();
   } catch (err) {
     return {

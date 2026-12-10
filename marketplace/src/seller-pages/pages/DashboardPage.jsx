@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import SellerShell from "../components/SellerShell";
 import { peso } from "../hooks/sellerData";
 import { pill } from "../hooks/useSeller";
-import { sellerApi } from "../../api/auth";
+import { workspaceApiPath, sellerApi } from "../../api/auth";
 
 export default function DashboardPage() {
   const statsRef = useRef(null);
@@ -136,7 +136,7 @@ export default function DashboardPage() {
       setPushBanner("");
 
       try {
-        const endpoint = "/api/Seller/seller_dashboard.php";
+        const endpoint = workspaceApiPath('/api/Seller/seller_dashboard.php');
         const requestPayload = {
           action: isApprove ? "approve_order" : "reject_order",
           order_no: orderNo,
