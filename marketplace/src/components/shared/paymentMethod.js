@@ -10,5 +10,5 @@ export function formatPaymentMethod(method) {
 
 export function formatPaidBy(method) {
   const methodKey = typeof method === 'string' ? method.trim().toLowerCase() : null;
-  return paymentMethodLabels.get(methodKey) ?? `${paymentMethodLabels.get('cod')} (assumed)`;
+  return paymentMethodLabels.get(methodKey) ?? paymentMethodLabels.get('cod');
 }
