@@ -54,11 +54,14 @@ const labels = {
   source_reference: 'Review reference', used_count: 'Uses', balance: 'Order balance', captured: 'Captured',
   net_captures: 'Captures after refunds', min_subtotal: 'Minimum subtotal', owner_status: 'Seller status',
   commission: 'Commission', period: 'Month', code: 'Voucher code', excerpt: 'Review excerpt', is_active: 'Availability',
-  case_no: 'Case', product_name: 'Product', request_type: 'Type', requested_at: 'Requested at', external_reference: 'Completed payout reference'
+  case_no: 'Case', product_name: 'Product', request_type: 'Type', requested_at: 'Requested at', external_reference: 'Completed payout reference',
+  order_total: 'Order total', order_payment_status: 'Order payment status', captured_amount: 'Recorded paid amount',
+  previous_refund_amount: 'Previously refunded', approved_refund_amount: 'Approved refund'
 };
-const amounts = new Set(['amount', 'total', 'refunds', 'commission', 'balance', 'captured', 'net_captures', 'min_subtotal', 'refund_amount', 'payment_amount']);
+const amounts = new Set(['amount', 'total', 'refunds', 'commission', 'balance', 'captured', 'net_captures', 'min_subtotal',
+  'refund_amount', 'payment_amount', 'order_total', 'captured_amount', 'previous_refund_amount', 'approved_refund_amount']);
 const dates = new Set(['created_at', 'recorded_at', 'starts_at', 'ends_at', 'requested_at']);
-const statuses = new Set(['status', 'payment_status', 'owner_status']);
+const statuses = new Set(['status', 'payment_status', 'owner_status', 'order_payment_status']);
 const paymentMethodLabels = new Map([
   ['cod', 'Cash on Delivery(COD)'],
   ['gcash', 'GCash'],
@@ -369,6 +372,17 @@ function fieldMarkup(field, data) {
   return '<label>'+escapeHtml(field.label || fieldTitles[name] || labels[name] || human(name))+input+'</label>';
 }
 
+function recordRefundInstructions(row) {
+  const review = row.payout_review;
+  const summary = review ? recordDetails({...review, order_no: row.order_no}, [
+    'order_no', 'order_total', 'order_payment_status', 'captured_amount', 'previous_refund_amount', 'approved_refund_amount'
+  ]) : '';
+  const blocker = review?.blocker ? '<p class="error" role="status">'+escapeHtml(review.blocker)+'</p>' : '';
+  return '<p>Confirm the completed transfer with the payment provider. Mithi generates its payout reference when you record the refund.</p>'+
+    summary+blocker+
+    '<p>In the required note, enter the amount sent, the payout channel, and how you verified completion. Include the provider’s transfer reference if available.</p>';
+}
+
 function promptAction(title, action, fields, row = {}) {
   const module = state.module.key;
   let details = fields.length ? '' : '<p>Confirm this change to the selected record.</p>';
@@ -376,9 +390,9 @@ function promptAction(title, action, fields, row = {}) {
     const name = [row.first_name, row.last_name].filter(Boolean).join(' ');
     details = '<p>Deactivate '+escapeHtml(name)+'? The account will lose access and its records will be preserved.</p>';
   } else if (action === 'record') {
-    details = '<p>Check the original payment and eligible amount before recording a completed payout. Mithi generates the payout reference when you save.</p>';
+    details = recordRefundInstructions(row);
   }
-  const caption = ['create', 'publish', 'verify', 'staff-create', 'staff-password', 'staff-delete'].includes(action) ? title : 'Save change';
+  const caption = ['create', 'publish', 'verify', 'record', 'staff-create', 'staff-password', 'staff-delete'].includes(action) ? title : 'Save change';
   const values = {...row, enabled: row.status === 'disabled' ? '0' : '1'};
   openDialog(title, '<form id="recordForm" class="dialog-fields">'+details+
     fields.map(field => fieldMarkup(field,values)).join('')+
@@ -496,7 +510,7 @@ async function openCase(row) {
       const fields = [{...area('note', 1000), label: action === 'record' ? 'Confirmation note' : 'Decision or response'}];
       return [caseActionLabels[action], action, fields];
     });
-    openRecordDialog(title, content, actions, {id: row.id, case_no: title});
+    openRecordDialog(title, content, actions, {...caseRecord, case_no: title});
   } catch (error) {
     if (loading.isConnected && $('dialog').open) {
       openDialog(title, '');

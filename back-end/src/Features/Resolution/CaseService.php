@@ -5,7 +5,8 @@ final class CaseService
 {
     public const REASONS = ['Damaged item', 'Wrong item', 'Missing parts', 'Item differs from listing', 'Other'];
     private const SELECT_CASE = "SELECT r.id,r.order_id,r.order_item_id,r.user_id,r.reason,r.status,r.refund_amount,r.requested_at,
-        COALESCE(d.kind,'return') AS kind,d.description,o.order_no,i.product_name,u.name AS customer,
+        COALESCE(d.kind,'return') AS kind,d.description,o.order_no,o.total AS order_total,o.payment_status AS order_payment_status,
+        i.product_name,u.name AS customer,
         i.size,i.color,i.quantity,i.subtotal AS item_subtotal,r.resolved_at,
         (SELECT pi.url FROM product_images pi WHERE pi.product_id=i.product_id ORDER BY pi.sort_order,pi.id LIMIT 1) AS product_image,
         s.owner_id AS seller_id,s.name AS store,ds.complaint,ds.resolution,pa.external_reference,pa.recorded_at AS refund_processed_at,
@@ -52,15 +53,24 @@ final class CaseService
         return ['cases'=>$rows,'items'=>$items,'reasons'=>self::REASONS];
     }
 
-    public function detail(int $id): array
+    private function caseRecord(int $id): array
     {
         [$scope,$args] = $this->scope();
         $row = $this->db->query(self::SELECT_CASE." WHERE r.id=? AND $scope", [$id,...$args])->fetch();
         if (!$row) throw new HttpError('Case unavailable.',404);
+        $row['actions'] = $this->actions($row);
+        return $row;
+    }
+
+    public function detail(int $id): array
+    {
+        $row = $this->caseRecord($id);
         $row['history'] = $this->db->query("SELECT e.event,e.note,e.created_at,u.name FROM m10_events e
             JOIN users u ON u.id=e.actor_id WHERE e.return_id=? ORDER BY e.id",[$id])->fetchAll();
         $row['evidence'] = $this->db->query('SELECT id FROM m10_evidence WHERE return_id=?',[$id])->fetchAll(PDO::FETCH_COLUMN);
-        $row['actions'] = $this->actions($row);
+        if (in_array('record', $row['actions'], true)) {
+            $row['payout_review'] = $this->payoutReview($row)['details'];
+        }
         return $row;
     }
 
@@ -190,7 +200,7 @@ final class CaseService
         $this->db->transaction(function () use ($id,$action,$input,$note) {
             // All writers acquire the order lock first, including concurrent line-item refunds.
             $this->db->query('SELECT o.id FROM orders o JOIN returns r ON r.order_id=o.id WHERE r.id=? FOR UPDATE',[$id])->fetch();
-            $r = $this->detail($id);
+            $r = $this->caseRecord($id);
             if (!in_array($action,$r['actions'],true)) throw new HttpError('Action unavailable for this role or case state.',409);
             $state = $r['status'];
             $label = match ($action) {
@@ -223,17 +233,54 @@ final class CaseService
         });
     }
 
+    private function payoutReview(array $case, bool $lock = false): array
+    {
+        $sql = "SELECT p.id,p.amount,o.total AS order_total,o.payment_status AS order_payment_status
+            FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.order_id=? AND p.status='paid'";
+        $payments = $this->db->query($sql.($lock ? ' FOR UPDATE' : ''), [$case['order_id']])->fetchAll();
+        $paidCount = count($payments);
+        $capture = $paidCount === 1 ? $payments[0] : null;
+        $orderTotal = $capture['order_total'] ?? $case['order_total'];
+        $orderPaymentStatus = $capture['order_payment_status'] ?? $case['order_payment_status'];
+        $refundSql = "SELECT refund_amount FROM returns WHERE order_id=? AND status='refunded'";
+        $refunds = $this->db->query($refundSql.($lock ? ' FOR UPDATE' : ''), [$case['order_id']])->fetchAll(PDO::FETCH_COLUMN);
+
+        $cents = static fn($amount) => (int)round((float)$amount*100);
+        $previous = array_sum(array_map($cents, $refunds));
+        $approved = $cents($case['refund_amount']);
+        $paid = $capture === null ? null : $cents($capture['amount']);
+        $totalRefunded = $previous + $approved;
+        $blocker = match (true) {
+            $paidCount === 0 => 'No paid payment record was found for this order. Check Payment verification and reconcile the original payment.',
+            $paidCount > 1 => 'This order has multiple paid payment records. Reconcile them before recording the refund.',
+            $orderPaymentStatus !== 'paid' => 'The order must have a Paid payment status before Finance can record this refund.',
+            $paid !== $cents($orderTotal) => 'The recorded paid amount differs from the order total. Reconcile the original payment.',
+            $approved <= 0 => 'The approved refund amount must be greater than zero. Review the case amount.',
+            $totalRefunded > $paid => 'This refund plus previous refunds exceeds the recorded paid amount. Review the refund amounts.',
+            default => null,
+        };
+
+        return [
+            'payment_id' => $capture['id'] ?? null,
+            'fully_refunded' => $paid !== null && $totalRefunded === $paid,
+            'details' => [
+                'order_total' => $orderTotal,
+                'order_payment_status' => $orderPaymentStatus,
+                'captured_amount' => $capture['amount'] ?? null,
+                'previous_refund_amount' => $previous / 100,
+                'approved_refund_amount' => $case['refund_amount'],
+                'blocker' => $blocker,
+            ],
+        ];
+    }
+
     private function recordRefund(array $r): void
     {
-        // Require a single reconciled capture. Complex split tenders need finance reconciliation.
-        $payment = $this->db->query("SELECT p.id,p.amount,o.total,o.payment_status FROM payments p JOIN orders o ON o.id=p.order_id
-            WHERE p.order_id=? AND p.status='paid' FOR UPDATE",[$r['order_id']])->fetchAll();
-        $prior = $this->db->query("SELECT COALESCE(SUM(refund_amount),0) FROM returns WHERE order_id=? AND status='refunded'",[$r['order_id']])->fetchColumn();
-        $cents = static fn($n) => (int)round((float)$n*100);
-        $total = $cents($prior)+$cents($r['refund_amount']);
-        if (count($payment)!==1 || $payment[0]['payment_status']!=='paid' || $cents($r['refund_amount'])<=0 ||
-            $cents($payment[0]['amount'])!==$cents($payment[0]['total']) || $total>$cents($payment[0]['amount']))
-            throw new HttpError('Reconcile the paid amount and previous refunds before recording payment.',409);
+        // The order is already locked. Check the live payment before writing a payout.
+        $review = $this->payoutReview($r, true);
+        if ($review['details']['blocker'] !== null) {
+            throw new HttpError($review['details']['blocker'],409);
+        }
         $reference = 'MITHI-PAYOUT-'.$r['id'].'-'.strtoupper(bin2hex(random_bytes(6)));
         try {
             $this->db->query('INSERT INTO m10_payouts(return_id,external_reference,recorded_by) VALUES (?,?,?)',[$r['id'],$reference,$this->user['id']]);
@@ -241,15 +288,15 @@ final class CaseService
             if (($error->errorInfo[1] ?? 0)===1062) throw new HttpError('This refund reference has already been recorded.',409);
             throw $error;
         }
-        if ($total===$cents($payment[0]['amount'])) {
-            $this->db->query("UPDATE payments SET status='refunded' WHERE id=?",[$payment[0]['id']]);
+        if ($review['fully_refunded']) {
+            $this->db->query("UPDATE payments SET status='refunded' WHERE id=?",[$review['payment_id']]);
             $this->db->query("UPDATE orders SET payment_status='refunded' WHERE id=?",[$r['order_id']]);
         }
     }
 
     public function photo(int $case,int $photo): array
     {
-        $this->detail($case);
+        $this->caseRecord($case);
         return $this->db->query('SELECT mime,image_data FROM m10_evidence WHERE id=? AND return_id=?',[$photo,$case])->fetch()
             ?: throw new HttpError('Evidence unavailable.',404);
     }
