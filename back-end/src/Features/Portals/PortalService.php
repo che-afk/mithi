@@ -143,13 +143,13 @@ final class PortalService
         $action = (string)($input['action'] ?? '');
         $id = (int)($input['id'] ?? 0);
         try {
-            match ([$module, $action]) {
+            $result = match ([$module, $action]) {
                 ['announcements','publish'] => $this->publish($input),
                 ['announcements','read'] => $this->readAnnouncement($id),
                 ['notifications','read'] => $this->db->query('UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?', [$id, $this->user['id']]),
                 ['tickets','create'], ['complaints','create'], ['inquiries','create'],
                 ['tickets','update'], ['complaints','update'], ['inquiries','update'] => $this->saveTicket(self::TICKETS[$module], $action, $id, $input),
-                ['payments','verify'] => $this->verifyPayment($id, $input),
+                ['payments','verify'] => $this->verifyPayment($id),
                 ['commissions','create'] => $this->recordCommission($input),
                 ['vouchers','create'] => $this->createVoucher($input),
                 ['vouchers','enable'], ['vouchers','disable'] => $this->db->query('UPDATE coupons SET is_active=? WHERE id=?', [(int)($action === 'enable'),$id]),
@@ -170,6 +170,9 @@ final class PortalService
                 throw new HttpError('A record with this unique value already exists.', 409);
             }
             throw $error;
+        }
+        if ($module === 'payments' && $action === 'verify') {
+            return ['success' => true, 'reference' => $result];
         }
         return ['success' => true];
     }
@@ -256,26 +259,26 @@ final class PortalService
             [$status, $resolution, $uid, $id, $kind]);
     }
 
-    private function verifyPayment(int $id, array $input): void
+    private function verifyPayment(int $id): string
     {
-        $reference = self::text($input, 'reference', 120, false);
-        $this->db->transaction(function () use ($id, $reference): void {
+        return $this->db->transaction(function () use ($id): string {
             $payment = $this->db->query('SELECT order_id FROM payments WHERE id=?', [$id])->fetch();
             if (!$payment) {
                 throw new HttpError('Payment not found.', 404);
             }
             $order = $this->db->query('SELECT total,status,payment_status FROM orders WHERE id=? FOR UPDATE', [$payment['order_id']])->fetch();
-            $payment = $this->db->query('SELECT order_id,method,amount,status,reference FROM payments WHERE id=? FOR UPDATE', [$id])->fetch();
+            $payment = $this->db->query('SELECT order_id,amount,status,reference FROM payments WHERE id=? FOR UPDATE', [$id])->fetch();
             if (!$order || !$payment || $payment['status'] !== 'pending' || $order['payment_status'] !== 'unpaid'
                 || $order['status'] === 'cancelled' || (float)$payment['amount'] !== (float)$order['total']) {
                 throw new HttpError('Payment is no longer pending or its amount differs from the order total.', 409);
             }
-            $verifiedReference = $reference === '' ? $payment['reference'] : $reference;
-            if (!$verifiedReference) {
-                throw new HttpError('Enter the payment or cash collection reference.', 422);
+            $reference = (string)$payment['reference'];
+            if (trim($reference) === '') {
+                $reference = 'MITHI-PAYMENT-'.$id.'-'.strtoupper(bin2hex(random_bytes(6)));
             }
-            $this->db->query("UPDATE payments SET status='paid',reference=?,paid_at=NOW() WHERE id=?", [$verifiedReference, $id]);
+            $this->db->query("UPDATE payments SET status='paid',reference=?,paid_at=NOW() WHERE id=?", [$reference, $id]);
             $this->db->query("UPDATE orders SET payment_status='paid' WHERE id=?", [$payment['order_id']]);
+            return $reference;
         });
     }
 

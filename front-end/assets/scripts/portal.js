@@ -320,7 +320,7 @@ const caseActionLabels = {
 const ticketUpdate = [select('status', {open:'Open',in_progress:'In progress',resolved:'Resolved'}),area('resolution',4000,true)];
 const reportUpdate = [select('status', {reported:'Reported',removal_requested:'Request removal',dismissed:'Dismissed',removed:'Confirm removal at source'}),area('decision',4000,true)];
 const fieldTitles = {enabled:'Availability', contact:'Customer name or email', usage_limit:'Usage limit (optional)',
-  reference:'Payment or collection reference', product_id:'Product', order_id:'Order', parent_id:'Parent category',
+  product_id:'Product', order_id:'Order', parent_id:'Parent category',
   source_reference:'Review ID or URL', note:'Reconciliation note', slug:'URL slug', decision:'Decision notes',
   starts_at:'Starts (marketplace local time)', ends_at:'Ends (marketplace local time)'};
 
@@ -391,6 +391,9 @@ function promptAction(title, action, fields, row = {}) {
     details = '<p>Deactivate '+escapeHtml(name)+'? The account will lose access and its records will be preserved.</p>';
   } else if (action === 'record') {
     details = recordRefundInstructions(row);
+  } else if (action === 'verify') {
+    details = '<p>Confirm that the payment or cash collection is complete. Mithi adds a reference when you verify the payment.</p>'+
+      recordDetails(row, ['order_no', 'method', 'amount']);
   }
   const caption = ['create', 'publish', 'verify', 'record', 'staff-create', 'staff-password', 'staff-delete'].includes(action) ? title : 'Save change';
   const values = {...row, enabled: row.status === 'disabled' ? '0' : '1'};
@@ -418,13 +421,16 @@ function promptAction(title, action, fields, row = {}) {
     submit.disabled = true;
     $('dialogError').textContent = '';
     try {
+      let result;
       if (isCaseModule(module)) await api('action', {id: row.id}, data);
       else if (module === 'staff-accounts') await api(action, {}, data);
-      else await api('portal-update', {module}, data);
+      else result = await api('portal-update', {module}, data);
       if (state.module?.key === module) {
         if (form.isConnected && $('dialog').open) {
           if (action === 'record') await openCase(row);
-          else $('dialog').close();
+          else if (action === 'verify') {
+            openDialog('Payment verified', recordDetails({...row, reference: result.reference}, ['order_no', 'method', 'amount', 'reference']));
+          } else $('dialog').close();
         }
         await loadRecords();
       }
@@ -440,7 +446,7 @@ function recordActions(key, row) {
   switch (key) {
     case 'announcements': case 'notifications': return row.status === 'unread' ? [['Mark as read','read',[]]] : [];
     case 'tickets': case 'complaints': case 'inquiries': return [['Update status','update',ticketUpdate]];
-    case 'payments': return row.status === 'pending' ? [['Verify payment','verify',[text('reference',120)]]] : [];
+    case 'payments': return row.status === 'pending' ? [['Verify payment','verify',[]]] : [];
     case 'vouchers': return row.status === 'disabled' ? [['Enable voucher','enable',[]]] : [['Disable voucher','disable',[]]];
     case 'reviews': case 'reported-reviews': case 'inappropriate-content': return [['Record decision','update',reportUpdate]];
     case 'staff-accounts': return row.status === 'active' ? [
