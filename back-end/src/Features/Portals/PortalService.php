@@ -14,6 +14,7 @@ final class PortalService
         PortalAccess::requireModule($this->user['role'], $module);
         $uid = $this->user['id'];
         $options = [];
+        $orderPayment = '(SELECT pm.method FROM payments pm WHERE pm.order_id=o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method';
         switch ($module) {
             case 'announcements':
                 $options['audiences'] = array_map(static fn(array $role): string => $role[1], PortalAccess::ROLES);
@@ -38,14 +39,14 @@ final class PortalService
                     FROM payments p JOIN orders o ON o.id=p.order_id ORDER BY p.id DESC');
                 break;
             case 'commissions':
-                $rows = $this->listRows('SELECT c.order_id AS id,o.order_no,o.total,c.amount,c.note,c.recorded_at
-                    FROM portal_commissions c JOIN orders o ON o.id=c.order_id ORDER BY c.recorded_at DESC,c.order_id DESC');
+                $rows = $this->listRows("SELECT c.order_id AS id,o.order_no,$orderPayment,o.total,c.amount,c.note,c.recorded_at
+                    FROM portal_commissions c JOIN orders o ON o.id=c.order_id ORDER BY c.recorded_at DESC,c.order_id DESC");
                 $options['orders'] = $this->listRows("SELECT o.id, o.order_no AS name FROM orders o
                     LEFT JOIN portal_commissions c ON o.id=c.order_id
                     WHERE o.status='delivered' AND o.payment_status='paid' AND c.order_id IS NULL ORDER BY o.id DESC");
                 break;
             case 'earnings':
-                $rows = $this->listRows("SELECT o.id,o.order_no,o.created_at,o.total,COALESCE(r.refunds,0) AS refunds,
+                $rows = $this->listRows("SELECT o.id,o.order_no,$orderPayment,o.created_at,o.total,COALESCE(r.refunds,0) AS refunds,
                     COALESCE(c.amount,0) AS commission, o.total-COALESCE(r.refunds,0)-COALESCE(c.amount,0) AS balance
                     FROM orders o LEFT JOIN portal_commissions c ON c.order_id=o.id LEFT JOIN (
                         SELECT r.order_id,SUM(r.refund_amount) AS refunds FROM returns r
@@ -57,7 +58,7 @@ final class PortalService
             case 'checkout':
                 $where = $module === 'checkout' ? "WHERE o.status<>'cancelled' AND (o.status='pending' OR o.payment_status='unpaid')" : '';
                 $rows = $this->listRows("SELECT o.id,o.order_no,u.name AS customer,o.total,o.status,o.payment_status,o.created_at,
-                    (SELECT pm.method FROM payments pm WHERE pm.order_id=o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method
+                    $orderPayment
                     FROM orders o LEFT JOIN users u ON u.id=o.user_id $where ORDER BY o.id DESC");
                 break;
             case 'financial-reports':

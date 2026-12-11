@@ -10,7 +10,7 @@ const human = value => String(value ?? '').replaceAll('_', ' ').replace(/^./, fi
 const currency = new Intl.NumberFormat('en-PH', {style: 'currency', currency: 'PHP'});
 const pageSize = 10;
 const state = {session: null, portal: null, module: null, rows: [], options: {}, page: 0, request: 0};
-const caseColumns = ['case_no', 'order_no', 'product_name', 'request_type', 'refund_amount', 'status'];
+const caseColumns = ['case_no', 'order_no', 'product_name', 'request_type', 'payment_method', 'refund_amount', 'status'];
 const caseViews = {
   disputes: {report: 'disputes', includes: row => row.complaint !== null || row.status === 'requested'},
   'refund-approval': {report: 'approvals', includes: row => Boolean(Number(row.escalated))},
@@ -28,8 +28,8 @@ const modules = {
   notifications: ['title', 'kind', 'status', 'created_at'],
   tickets: ['subject', 'contact', 'status', 'created_at'],
   payments: ['order_no', 'method', 'amount', 'reference', 'status', 'created_at'],
-  commissions: ['order_no', 'total', 'amount', 'recorded_at'],
-  earnings: ['order_no', 'total', 'refunds', 'commission', 'balance'],
+  commissions: ['order_no', 'payment_method', 'total', 'amount', 'recorded_at'],
+  earnings: ['order_no', 'payment_method', 'total', 'refunds', 'commission', 'balance'],
   vouchers: ['code', 'type', 'value', 'used_count', 'status', 'ends_at'],
   promotions: ['name', 'starts_at', 'ends_at', 'status'],
   reviews: ['product', 'source_reference', 'reason', 'status', 'created_at'],
@@ -50,7 +50,7 @@ for (const [source, aliases] of Object.entries({
 }
 
 const labels = {
-  order_no: 'Order', created_at: 'Created', recorded_at: 'Recorded', starts_at: 'Starts', ends_at: 'Ends',
+  order_no: 'Order', method: 'Paid by', payment_method: 'Paid by', created_at: 'Created', recorded_at: 'Recorded', starts_at: 'Starts', ends_at: 'Ends',
   source_reference: 'Review reference', used_count: 'Uses', balance: 'Order balance', captured: 'Captured',
   net_captures: 'Captures after refunds', min_subtotal: 'Minimum subtotal', owner_status: 'Seller status',
   commission: 'Commission', period: 'Month', code: 'Voucher code', excerpt: 'Review excerpt', is_active: 'Availability',
@@ -59,6 +59,11 @@ const labels = {
 const amounts = new Set(['amount', 'total', 'refunds', 'commission', 'balance', 'captured', 'net_captures', 'min_subtotal', 'refund_amount', 'payment_amount']);
 const dates = new Set(['created_at', 'recorded_at', 'starts_at', 'ends_at', 'requested_at']);
 const statuses = new Set(['status', 'payment_status', 'owner_status']);
+const paymentMethodLabels = new Map([
+  ['cod', 'Cash on Delivery(COD)'],
+  ['gcash', 'GCash'],
+  ['card', 'Credit/Debit'],
+]);
 const creation = {
   announcements: 'Publish announcement', tickets: 'New ticket', complaints: 'Log complaint', inquiries: 'Log inquiry',
   commissions: 'Record commission', vouchers: 'Create voucher', promotions: 'New promotion', campaigns: 'New campaign',
@@ -240,8 +245,8 @@ function audience(value) {
 function display(key, row) {
   const value = row[key];
   if (key === 'payment_method' || key === 'method') {
-    const methods = {cod: 'Cash on Delivery (COD)', gcash: 'GCash', card: 'Credit / Debit Card'};
-    return Object.hasOwn(methods, value) ? methods[value] : value || 'Not recorded';
+    const methodKey = typeof value === 'string' ? value.trim().toLowerCase() : null;
+    return paymentMethodLabels.get(methodKey) ?? paymentMethodLabels.get('cod');
   }
   if (value === null || value === undefined || value === '') return '—';
   if (amounts.has(key)) return currency.format(value);
@@ -468,11 +473,12 @@ async function openCase(row) {
     const detail = await api('detail', {id: row.id});
     if (!loading.isConnected || !$('dialog').open) return;
 
-    const fields = ['order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'refund_amount', 'status', 'requested_at'];
+    const fields = ['order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'payment_method'];
+    if (detail.payment_method) fields.push('payment_amount', 'payment_status');
+    fields.push('refund_amount', 'status', 'requested_at');
     const caseRecord = {
       ...detail, status: caseStatus(detail), request_type: detail.kind, product_name: detail.product_name || 'Order-level request'
     };
-    if (detail.payment_method) fields.push('payment_method', 'payment_amount', 'payment_status');
     if (detail.external_reference) fields.push('external_reference');
 
     const evidence = detail.evidence.map((photo, i) =>
@@ -503,9 +509,10 @@ function exportReport() {
   const key = state.module.key;
   const isCase = isCaseModule(key);
   const columns = isCase
-    ? ['case_no', 'order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'refund_amount', 'status', 'requested_at']
+    ? ['case_no', 'order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'payment_method', 'refund_amount', 'status', 'requested_at']
     : modules['financial-reports'];
-  const values = [columns.map(key => labels[key] || human(key)), ...filteredRows().map(row => columns.map(key => row[key]))];
+  const rows = filteredRows().map(row => columns.map(key => key === 'payment_method' ? display(key, row) : row[key]));
+  const values = [columns.map(key => labels[key] || human(key)), ...rows];
   const csv = values.map(line => line.map(value => '"'+String(value ?? '').replaceAll('"','""')+'"').join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
   const link = document.createElement('a');
