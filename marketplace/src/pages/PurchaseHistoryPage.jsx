@@ -77,7 +77,7 @@ function CompletedOrder({ order }) {
       <header className="purchase-card__header">
         <div>
           <h2><PurchaseStore name={shops.join(' · ') || 'Marketplace order'} /></h2>
-          <p>Order {orderNumber} · {formatPurchaseDate(order.created_at)}</p>
+          <p>Order {orderNumber} · {formatPurchaseDate(order.created_at)}{order.payment_status === 'refunded' ? ' · Payment refunded' : ''}</p>
         </div>
         <span className="purchase-status" data-status="completed">Completed</span>
       </header>
@@ -98,7 +98,7 @@ function CompletedOrder({ order }) {
 
       <div className="purchase-card__summary">
         <dl className="purchase-card__totals">
-          <div><dt>Paid by</dt><dd>{formatPaymentMethod(order.payment_method)}{order.payment_status === 'refunded' ? ' (refunded)' : ''}</dd></div>
+          <div><dt>Paid by</dt><dd>{formatPaymentMethod(order.payment_method)}</dd></div>
           <div><dt>Shipping</dt><dd>{order.shipping_fee > 0 ? purchaseMoney(order.shipping_fee) : 'Free'}</dd></div>
           <div><dt>Total · {quantity} {quantity === 1 ? 'item' : 'items'}</dt><dd>{purchaseMoney(order.total)}</dd></div>
         </dl>

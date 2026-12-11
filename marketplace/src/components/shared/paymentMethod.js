@@ -1,7 +1,7 @@
 const paymentMethodLabels = {
-  cod: 'Cash on Delivery (COD)',
+  cod: 'Cash on Delivery(COD)',
   gcash: 'GCash',
-  card: 'Credit / Debit Card',
+  card: 'Credit/Debit',
 };
 
 export function formatPaymentMethod(method) {
