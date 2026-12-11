@@ -4,7 +4,7 @@ import Icon from '../../seller-pages/components/Icon';
 import { ordersApi, workspaceApiPath } from '../../api/auth';
 import { PurchaseItem, PurchaseStore } from './PurchaseCard';
 import { formatPurchaseDate, purchaseMoney } from './purchaseFormat';
-import { formatPaymentMethod } from './paymentMethod';
+import { formatPaidBy, formatPaymentMethod } from './paymentMethod';
 import './OrderCaseWorkspace.css';
 
 const CASE_VIEWS = [
@@ -188,7 +188,7 @@ function CustomerCaseDetails({ entry }) {
         <div><dt>Order</dt><dd>{entry.order_no}</dd></div>
         <div><dt>Request type</dt><dd>{entry.kind === 'refund' ? 'Refund only' : 'Return and refund'}</dd></div>
         {entry.refund_amount != null && <div><dt>{requestAmountLabel(status)}</dt><dd>{purchaseMoney(entry.refund_amount)}</dd></div>}
-        <div><dt>Paid by</dt><dd>{formatPaymentMethod(entry.payment_method)}</dd></div>
+        <div><dt>Paid by</dt><dd>{formatPaidBy(entry.payment_method)}</dd></div>
         <div><dt>Reason</dt><dd>{entry.reason}</dd></div>
         {timestamps.map(([label, value]) => (
           <div key={label}><dt>{label}</dt><dd>{formatPurchaseDate(value)}</dd></div>
@@ -670,7 +670,7 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
             <article key={order.id} className="case-request-order">
               <header className="case-request-order-header">
                 <h2>Order {order.order_no}</h2>
-                <p>Paid by <strong>{formatPaymentMethod(order.payment_method)}</strong></p>
+                <p>Paid by <strong>{formatPaidBy(order.payment_method)}</strong></p>
                 <p>
                   {order.refund_window_expired ? 'Request window closed on ' : 'Request by '}
                   <time dateTime={order.refund_request_deadline}>

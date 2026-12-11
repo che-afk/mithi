@@ -5,7 +5,7 @@ import Footer from '../components/shared/Footer';
 import { OrderReturnRequest } from '../components/shared/OrderCaseWorkspace';
 import { PurchaseItem, PurchaseStore } from '../components/shared/PurchaseCard';
 import { formatPurchaseDate, purchaseMoney } from '../components/shared/purchaseFormat';
-import { formatPaymentMethod } from '../components/shared/paymentMethod';
+import { formatPaidBy } from '../components/shared/paymentMethod';
 import { cartApi, ordersApi } from '../api/auth';
 
 function normalizeOrders(rawList) {
@@ -98,7 +98,7 @@ function CompletedOrder({ order }) {
 
       <div className="purchase-card__summary">
         <dl className="purchase-card__totals">
-          <div><dt>Paid by</dt><dd>{formatPaymentMethod(order.payment_method)}</dd></div>
+          <div><dt>Paid by</dt><dd>{formatPaidBy(order.payment_method)}</dd></div>
           <div><dt>Shipping</dt><dd>{order.shipping_fee > 0 ? purchaseMoney(order.shipping_fee) : 'Free'}</dd></div>
           <div><dt>Total · {quantity} {quantity === 1 ? 'item' : 'items'}</dt><dd>{purchaseMoney(order.total)}</dd></div>
         </dl>
