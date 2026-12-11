@@ -101,8 +101,14 @@ for module in ('seller-approvals', 'seller-accounts', 'storefronts', 'checkout',
 for employee in (support, finance):
     assert {entry['key'] for entry in employee.send('portal')['roles']} == {'support', 'finance'}
     employee.send('portal-list', status=403, module='financial-reports')
+demo_payments = {row['order_no']: row for row in finance.send('portal-list', module='payments')['rows']}
+for order_no in ('M10-DEMO-5', 'M10-DEMO-6'):
+    payment = demo_payments[order_no]
+    assert payment['status'] == 'pending', 'Use a fresh demo database.'
+    verified = finance.send('portal-update', {'action': 'verify', 'id': payment['id']}, module='payments')
+    assert verified['reference'].startswith('MITHI-PAYMENT-')
 items = customer.send('overview')['items']
-assert len(items) == 2, 'Use a fresh demo database.'
+assert len(items) == 2, 'Both requests should be eligible after Finance verifies their payments.'
 item = items[0]['id']
 data = dict(item=item, kind='return', reason='Damaged item', note='Handle cracked on arrival.')
 def file_request(data, photo, expected_status=200):

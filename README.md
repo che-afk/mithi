@@ -43,7 +43,7 @@ On the Render hostname, the marketplace starts at `/`, Seller Center at `/seller
 | Employee | [127.0.0.1:8080/employee-login.php](http://127.0.0.1:8080/employee-login.php) |
 | Administrator | [127.0.0.1:8081/administrator-login.php](http://127.0.0.1:8081/administrator-login.php) |
 
-For a classroom walkthrough with ready-made purchases, run `database/seeds/demo.php` on a fresh, disposable database in place of the staff-only seed. The marketplace demo accounts are `mayacustomer@gmail.com` and `linaseller@gmail.com`. Both default to `Pass123`. Set `DEMO_PASSWORD` before seeding to use a different password. The seed provides two delivered, paid items without existing cases.
+For a classroom walkthrough with ready-made purchases, run `database/seeds/demo.php` on a fresh, disposable database in place of the staff-only seed. The marketplace demo accounts are `mayacustomer@gmail.com` and `linaseller@gmail.com`. Both default to `Pass123`. Set `DEMO_PASSWORD` before seeding to use a different password. The seed provides two delivered items without existing cases, `M10-DEMO-5` and `M10-DEMO-6`. Verify their payments in the Finance portal before filing requests.
 
 To populate the marketplace homepage with sample products and their bundled photos, run `php database/seeds/marketplace-products.php` after applying the migrations. The catalog seed can be run again without duplicating listings.
 

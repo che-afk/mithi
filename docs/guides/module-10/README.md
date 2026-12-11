@@ -13,7 +13,7 @@ The course handout `MITHI-Module-Roles.pdf` (page 3) identifies the five roles b
 ## Prepare the demonstration
 
 1. Start MariaDB in XAMPP. The [project README](../../../README.md) covers the required PHP extensions and the database packet setting for evidence uploads.
-2. Use a fresh demonstration database so you have two eligible purchases. From the `mithi` project root, run the commands below in PowerShell. They assume the local XAMPP database uses the `root` account with an empty password. Adjust the login and paths for your installation. If `marketplace/node_modules` is missing, run `npm.cmd --prefix marketplace ci` first.
+2. Use a fresh demonstration database to set up the demo orders and cases. From the `mithi` project root, run the commands below in PowerShell. They assume the local XAMPP database uses the `root` account with an empty password. Adjust the login and paths for your installation. If `marketplace/node_modules` is missing, run `npm.cmd --prefix marketplace ci` first.
 
    ```powershell
    $mysql = 'C:\xampp\mysql\bin\mysql.exe'
@@ -39,7 +39,7 @@ The course handout `MITHI-Module-Roles.pdf` (page 3) identifies the five roles b
    ```
 
 3. Open the five role sessions before presenting. Use separate browser profiles for Customer Support and Finance, since they share the Employee Portal sign-in. These URLs match the presentation ports above.
-4. Prepare a sample JPEG or PNG evidence photo, up to 2 MB. Use **Woven basket** on order `M10-DEMO-5` for the main walkthrough. Its seeded payment is **₱560.00** by Cash on Delivery. **Ceramic planter** on `M10-DEMO-6` is the spare eligible purchase.
+4. Prepare a sample JPEG or PNG evidence photo, up to 2 MB. Use **Woven basket** on order `M10-DEMO-5` for the main walkthrough. Its seeded payment is **₱560.00** by Cash on Delivery. **Ceramic planter** on `M10-DEMO-6` is the spare purchase. In the Finance portal, verify both payments before starting the customer walkthrough.
 
 | Role | Demo sign-in | Demo password |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Keep the generated **case number** visible when changing roles. Every presenter 
 
 ### Optional dispute or rejection example
 
-For a Finance-only demo, find `M10-DEMO-2` (**Handwoven table mat**) in **Payment verification** and verify its pending **₱320.00 GCash** payment. Then open its approved case in **Refund processing** and record a simulated payout. Mithi generates a reference at each step.
+All six demo orders appear in **Payment verification**. Fresh demo payments are pending except for `M10-DEMO-4`, which has a completed refund. For a Finance-only demo, find `M10-DEMO-2` (**Handwoven table mat**) in **Payment verification** and verify its pending **₱320.00 GCash** payment. Then open its approved case in **Refund processing** and record a simulated payout. Mithi generates a reference at each step.
 
 Open `M10-DEMO-3` (**Stoneware cup**) in **Disputes** to show the seeded dispute record and timeline. For a second live decision, use `M10-DEMO-6` and choose **Reject request** at the Administrator step. The customer can then see **Rejected** on that item.
 
@@ -84,7 +84,7 @@ For the technical portion, trace `orders` → `order_items` → `returns`, then 
 
 ## Rehearsal check
 
-- Confirm all five accounts open the intended workspace and **File a request** appears on `M10-DEMO-5`.
+- Confirm all five accounts open the intended workspace. Verify the payment for `M10-DEMO-5` and check that **File a request** appears.
 - Verify that the evidence opens for the seller and that the escalated case reaches **Refund approval**.
 - Record the simulated payout and check the generated reference, customer status, and notification.
 - Seed a fresh demo database for another full run. A purchase already used for a request shows its current status on the order card.

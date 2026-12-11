@@ -35,14 +35,14 @@ $db->transaction(function () use ($db, $accounts) {
             'INSERT INTO product_images (product_id, url, alt) VALUES (?, ?, ?)',
             [$pid, "/api/images/seller-products/m10-demo-$photo.jpg", $product]
         );
-        // M10-DEMO-2 lets Finance verify a payment before recording its approved demo refund.
-        $orderPaymentStatus = $i === 1 ? 'unpaid' : 'paid';
-        $paymentStatus = $i === 1 ? 'pending' : 'paid';
+        // Keep the completed refund as history and let Finance verify the other demo payments.
+        $orderPaymentStatus = $i === 3 ? 'refunded' : 'unpaid';
+        $paymentStatus = $i === 3 ? 'refunded' : 'pending';
         $db->query("INSERT INTO orders(order_no,user_id,status,subtotal,total,payment_status,ship_name,ship_phone,ship_region,
             ship_province,ship_city,ship_barangay,ship_street) VALUES (?,?,'delivered',?,?,?,'Demo buyer','000','III',
             'Zambales','Olongapo','Demo','Demo')",['M10-DEMO-'.($i+1),$ids['customer'],$price,$price,$orderPaymentStatus]);
         $order=$db->id();
-        $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,?,?,?,IF(?='paid',NOW(),NULL))",
+        $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,?,?,?,IF(?='refunded',NOW(),NULL))",
             [$order,$paymentMethod,$price,$paymentStatus,$paymentStatus]);
         $db->query('INSERT INTO order_items(order_id,product_id,product_name,unit_price,quantity,subtotal) VALUES (?,?,?,?,1,?)',
             [$order,$pid,$product,$price,$price]);
@@ -74,8 +74,6 @@ $db->transaction(function () use ($db, $accounts) {
         if ($i===3) {
             $db->query('INSERT INTO m10_payouts(return_id,external_reference,recorded_by) VALUES (?,?,?)',[$case,'SIM-PAYOUT-004',$ids['finance']]);
             $event('finance','Refund recorded','Simulated payout confirmed.');
-            $db->query("UPDATE payments SET status='refunded' WHERE order_id=?",[$order]);
-            $db->query("UPDATE orders SET payment_status='refunded' WHERE id=?",[$order]);
         }
         if ($i>=2) $db->query('UPDATE returns SET resolved_at=NOW() WHERE id=?',[$case]);
     }
