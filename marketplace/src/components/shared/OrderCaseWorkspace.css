@@ -39,7 +39,7 @@
   color: #fff;
 }
 
-.case-desk button:not(:disabled, .case-desk__primary):hover {
+.case-desk button:not(:disabled, .case-desk__primary, [aria-pressed="true"]):hover {
   background: var(--cream, #f8f5ed);
 }
 
@@ -58,7 +58,7 @@
 }
 
 .account-return-request { margin: 0; }
-.account-return-request h1 {
+.purchase-request-heading {
   margin: 0;
   color: var(--slate-d);
   font-family: 'Montserrat Alternates', sans-serif;
@@ -67,15 +67,13 @@
 }
 
 .case-request-order { border: 1px solid var(--case-border); border-radius: 12px; overflow: hidden; }
-.case-request-order h2 { margin: 0; padding: 11px 14px; background: var(--cream); font-size: 14px; font-weight: 700; }
+.case-request-order-header { display: grid; gap: 4px; padding: 11px 14px; background: var(--cream); }
+.case-request-order-header h2 { margin: 0; font-size: 14px; font-weight: 700; }
+.case-request-order-header p { margin: 0; color: var(--slate-d); font-size: 13px; }
 .case-request-items { margin: 0; padding: 0; list-style: none; }
 .case-request-items li { min-width: 0; padding: 12px 14px; }
 .case-request-items li + li { border-top: 1px solid var(--case-border); }
-.case-request-item { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
-.case-request-thumb { display: grid; place-items: center; width: 52px; height: 52px; overflow: hidden; border-radius: 8px; background: var(--cream); text-align: center; }
-.case-request-item-info { min-width: 0; overflow-wrap: anywhere; }
-.case-request-item-info small { display: block; margin-top: 3px; }
-.case-request-item-info small { color: var(--muted); }
+.case-request-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .case-request-status {
   border-radius: 999px;
   padding: 4px 10px;
@@ -96,8 +94,8 @@
 .case-request-items .case-request-confirmation { margin: 10px 0 0; }
 
 @media (max-width: 540px) {
-  .case-request-item { grid-template-columns: 52px minmax(0, 1fr); gap: 8px 10px; }
-  .case-request-item > :last-child { grid-column: 2; justify-self: start; }
+  .case-request-item { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .case-request-item > :last-child { justify-self: end; }
 }
 .case-request-form label { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
 .case-request-form :is(input, select, textarea) { min-width: 0; width: 100%; }

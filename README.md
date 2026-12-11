@@ -62,7 +62,7 @@ Sign in with your staff email and password. Mithi reads your role from your acco
 - **Employee Portal** hosts announcements, notifications, and the tools assigned to Customer Support or Finance.
 - **Administrator Portal** hosts transaction monitoring, financial reports, disputes, refund approval, announcements, and staff account management.
 - **Disputes** opens inside the Administrator and Customer Support portals. **Refund approval** is in the Administrator Portal and **Refund processing** is in the Finance workspace. Refund records reconcile completed payouts. Payment transfers happen through the payment provider.
-- Customer **Purchase History** lists items from completed orders. Customers file requests from **My Account → Return/Refund** by selecting an eligible completed item and attaching a JPEG or PNG up to 2 MB. Updates appear in **Notifications**. Seller Center includes **Case register** and **Disputes** under **Cases & Disputes**.
+- Customer **Purchase History** lists items from completed orders. Customers file requests from **My Account → Return/Refund** within seven days of delivery by selecting an eligible completed item and attaching a JPEG or PNG up to 2 MB. Updates appear in **Notifications**. Seller Center includes **Case register** and **Disputes** under **Cases & Disputes**.
 - Payments, stores, and categories use shared marketplace records.
 
 ## Project structure

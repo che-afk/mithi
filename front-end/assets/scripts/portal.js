@@ -33,7 +33,7 @@ const modules = {
   vouchers: ['code', 'type', 'value', 'used_count', 'status', 'ends_at'],
   promotions: ['name', 'starts_at', 'ends_at', 'status'],
   reviews: ['product', 'source_reference', 'reason', 'status', 'created_at'],
-  transactions: ['order_no', 'customer', 'total', 'status', 'payment_status', 'created_at'],
+  transactions: ['order_no', 'customer', 'total', 'status', 'payment_method', 'payment_status', 'created_at'],
   'financial-reports': ['period', 'captured', 'refunds', 'commission', 'net_captures'],
   'seller-approvals': ['name', 'owner', 'region', 'status', 'created_at'],
   'seller-accounts': ['name', 'email', 'status', 'created_at'],
@@ -239,14 +239,18 @@ function audience(value) {
 }
 function display(key, row) {
   const value = row[key];
+  if (key === 'payment_method' || key === 'method') {
+    const methods = {cod: 'Cash on Delivery (COD)', gcash: 'GCash', card: 'Credit / Debit Card'};
+    return Object.hasOwn(methods, value) ? methods[value] : value || 'Not recorded';
+  }
   if (value === null || value === undefined || value === '') return '—';
   if (amounts.has(key)) return currency.format(value);
   if (key === 'value') return row.type === 'percent' ? Number(value)+'%' : currency.format(value);
   if (key === 'audience') return audience(value);
   if (key === 'role') return state.options.staffRoles?.[value] || human(value);
   if (dates.has(key)) return String(value).slice(0, 16).replace('T', ' ');
-  if (statuses.has(key) || ['method','type','reason','kind','request_type'].includes(key)) {
-    const known = {gcash: 'GCash', cod: 'COD', percent: 'Percentage', fixed: 'Fixed amount'};
+  if (statuses.has(key) || ['type','reason','kind','request_type'].includes(key)) {
+    const known = {percent: 'Percentage', fixed: 'Fixed amount'};
     return known[value] || human(value).replaceAll('-', ' ');
   }
   return String(value);

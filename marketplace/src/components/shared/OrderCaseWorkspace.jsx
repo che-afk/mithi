@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '../../seller-pages/components/Icon';
 import { ordersApi, workspaceApiPath } from '../../api/auth';
-import OrderItemThumb from './OrderItemThumb';
+import { PurchaseItem, PurchaseStore } from './PurchaseCard';
+import { formatPurchaseDate, purchaseMoney } from './purchaseFormat';
+import { formatPaymentMethod } from './paymentMethod';
 import './OrderCaseWorkspace.css';
 
 const CASE_VIEWS = [
@@ -18,12 +20,13 @@ const STATUS_STYLES = {
   disputed: 'cancelled',
 };
 const CUSTOMER_REQUEST_STATUSES = {
-  requested: 'Processing',
-  approved: 'Processing',
-  disputed: 'Under review',
-  rejected: 'Rejected',
+  requested: 'Request received',
+  approved: 'Approved',
+  disputed: 'Dispute under review',
+  rejected: 'Request declined',
   refunded: 'Refunded',
   unpaid: 'Awaiting payment',
+  expired: 'Request window closed',
   ineligible: 'Ineligible',
 };
 const ACTION_LABELS = { respond: 'Post seller response', dispute: 'Open dispute' };
@@ -34,6 +37,11 @@ const title = value => value.charAt(0).toUpperCase() + value.slice(1);
 const caseNumber = id => 'M10-' + String(id).padStart(4, '0');
 const caseStatus = entry => entry.complaint && !entry.resolution ? 'disputed' : entry.status;
 const money = value => value == null ? 'Pending' : peso.format(value);
+const refundDeadlineFormat = new Intl.DateTimeFormat('en-PH', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Asia/Manila',
+});
 
 async function resolutionRequest(route, { id, form, token, signal } = {}) {
   const query = new URLSearchParams({ route });
@@ -89,7 +97,7 @@ function CaseDetails({ entry }) {
     ['Submitted', entry.requested_at],
   ];
   if (entry.payment_method) {
-    fields.push(['Original payment', [entry.payment_method, money(entry.payment_amount), entry.payment_status].join(' · ')]);
+    fields.push(['Original payment', [formatPaymentMethod(entry.payment_method), money(entry.payment_amount), entry.payment_status].join(' · ')]);
   }
   if (entry.external_reference) fields.push(['Payout reference', entry.external_reference]);
 
@@ -102,6 +110,14 @@ function CaseDetails({ entry }) {
         ))}
       </dl>
       {entry.description && <p className="case-desk__note">{entry.description}</p>}
+      <CaseActivity entry={entry} />
+    </>
+  );
+}
+
+function CaseActivity({ entry }) {
+  return (
+    <>
       {entry.evidence.map((photo, index) => (
         <details key={photo}>
           <summary>View evidence {index + 1}</summary>
@@ -137,12 +153,120 @@ function CaseDetails({ entry }) {
   );
 }
 
+function CustomerCaseDetails({ entry }) {
+  const [copyFeedback, setCopyFeedback] = useState('');
+  const status = caseStatus(entry);
+  const requestId = caseNumber(entry.id);
+  const approval = entry.history.find(event => event.event === 'Request approved');
+  const payout = entry.history.find(event => event.event === 'Refund recorded');
+  const timestamps = [
+    ['Requested', entry.requested_at],
+    ['Approved', approval?.created_at],
+    ['Refund processed', entry.refund_processed_at || payout?.created_at || (status === 'refunded' ? entry.resolved_at : null)],
+    ['Closed', status === 'rejected' ? entry.resolved_at : null],
+  ].filter(([, value]) => value);
+
+  async function copyRequestId() {
+    try {
+      await navigator.clipboard.writeText(requestId);
+      setCopyFeedback('Request ID copied.');
+    } catch {
+      setCopyFeedback('Select the request ID to copy it.');
+    }
+  }
+
+  return (
+    <>
+      <div className="purchase-case-lead">
+        <RequestStatus request={entry} />
+        {status === 'rejected' && entry.actions.includes('dispute') && <p>You can open a dispute below.</p>}
+        {status === 'refunded' && entry.refund_amount != null && <p>{purchaseMoney(entry.refund_amount)} refunded</p>}
+      </div>
+      <PurchaseStore name={entry.store || 'Marketplace order'} />
+      <PurchaseItem item={requestItem(entry)} />
+      <dl className="purchase-case-receipt">
+        <div><dt>Order</dt><dd>{entry.order_no}</dd></div>
+        <div><dt>Request type</dt><dd>{entry.kind === 'refund' ? 'Refund only' : 'Return and refund'}</dd></div>
+        {entry.refund_amount != null && <div><dt>{requestAmountLabel(status)}</dt><dd>{purchaseMoney(entry.refund_amount)}</dd></div>}
+        <div><dt>Paid by</dt><dd>{formatPaymentMethod(entry.payment_method)}</dd></div>
+        <div><dt>Reason</dt><dd>{entry.reason}</dd></div>
+        {timestamps.map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{formatPurchaseDate(value)}</dd></div>
+        ))}
+        {entry.external_reference && <div><dt>Payout reference</dt><dd>{entry.external_reference}</dd></div>}
+        <div><dt>Request ID</dt><dd>{requestId}<button type="button" onClick={copyRequestId}>Copy</button></dd></div>
+      </dl>
+      {copyFeedback && <p role="status">{copyFeedback}</p>}
+      {entry.description && <p className="case-desk__note">{entry.description}</p>}
+      <CaseActivity entry={entry} />
+      <nav className="purchase-support" aria-label="Return and refund support">
+        <Link to="/terms#return">Return and refund policy</Link>
+        <Link to="/notifications">Notifications</Link>
+      </nav>
+    </>
+  );
+}
+
+function requestItem(request) {
+  return {
+    name: request.product_name || 'Order-level request',
+    image: request.product_image,
+    size: request.size,
+    color: request.color,
+    quantity: request.quantity,
+    subtotal: request.item_subtotal,
+  };
+}
+
+function requestAmountLabel(status) {
+  if (status === 'refunded') return 'Refund amount';
+  if (status === 'approved') return 'Approved refund';
+  return 'Requested refund';
+}
+
+function RequestStatus({ request }) {
+  const status = caseStatus(request);
+  return <span className="purchase-status" data-status={status}>{CUSTOMER_REQUEST_STATUSES[status] || title(status)}</span>;
+}
+
+function RequestCard({ request, onOpen }) {
+  const status = caseStatus(request);
+  return (
+    <article className="purchase-card">
+      <header className="purchase-card__header">
+        <div>
+          <h3><PurchaseStore name={request.store || 'Marketplace order'} /></h3>
+          <p>{caseNumber(request.id)}{request.order_no && ' · Order ' + request.order_no}</p>
+        </div>
+        <RequestStatus request={request} />
+      </header>
+      <div className="purchase-card__items">
+        <div className="purchase-card__line"><PurchaseItem item={requestItem(request)} /></div>
+      </div>
+      <div className="purchase-card__summary">
+        {request.refund_amount != null && (
+          <dl className="purchase-card__totals">
+            <div><dt>{requestAmountLabel(status)}</dt><dd>{purchaseMoney(request.refund_amount)}</dd></div>
+          </dl>
+        )}
+        <button type="button" className="purchase-button" aria-label={'View details for ' + caseNumber(request.id)}
+          onClick={() => onOpen(request.id)}>View details</button>
+      </div>
+    </article>
+  );
+}
+
 function FileRequestForm({ item, reasons, onSubmit, saving, error }) {
   return (
     <form id={'return-form-' + item.id} className="case-request-form" onSubmit={onSubmit}>
       <h3>File a request</h3>
       <input type="hidden" name="item" value={item.id} />
-      <input type="hidden" name="kind" value="return" />
+      <label>Request type
+        <select name="kind" required>
+          <option value="return">Return and refund</option>
+          <option value="refund">Refund only</option>
+        </select>
+      </label>
       <label>Reason
         <select name="reason" required>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select>
       </label>
@@ -159,7 +283,7 @@ function FileRequestForm({ item, reasons, onSubmit, saving, error }) {
   );
 }
 
-function CaseDialog({ selection, token, onClose, onSaved }) {
+function CaseDialog({ selection, token, onClose, onSaved, customer = false }) {
   const dialogRef = useRef(null);
   const headingId = useId();
   const [entry, setEntry] = useState(null);
@@ -212,11 +336,11 @@ function CaseDialog({ selection, token, onClose, onSaved }) {
       onCancel={event => { if (saving) event.preventDefault(); }}
     >
       <div className="case-desk__bar">
-        <h2 id={headingId}>{caseNumber(selection)}</h2>
+        <h2 id={headingId}>{customer ? 'Return / refund details' : caseNumber(selection)}</h2>
         <button type="button" className="btn-outline" onClick={() => dialogRef.current.close()} disabled={saving}>Close</button>
       </div>
       {!entry && !error && <p role="status">Loading case details…</p>}
-      {entry && <CaseDetails entry={entry} />}
+      {entry && (customer ? <CustomerCaseDetails entry={entry} /> : <CaseDetails entry={entry} />)}
       {entry?.actions.length > 0 && (
         <form onSubmit={handleSubmit}>
           <h3>Update case</h3>
@@ -425,7 +549,9 @@ export default function OrderCaseWorkspace() {
   );
 }
 
-export function OrderReturnRequest() {
+export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
+  const [view, setView] = useState(startRequest ? 'start' : 'requests');
+  const [selectedCase, setSelectedCase] = useState(null);
   const [overview, setOverview] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -439,10 +565,11 @@ export function OrderReturnRequest() {
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    Promise.all([resolutionRequest('session', options), resolutionRequest('overview', options), ordersApi.list()])
+    Promise.all([resolutionRequest('session', options), resolutionRequest('overview', options), ordersApi.list(0, orderNumber)])
       .then(([session, details, purchases]) => {
         if (controller.signal.aborted) return;
         if (!purchases.success) throw new Error(purchases.message || 'Could not load completed orders.');
+        setLoadError(null);
         setOverview({
           token: session.token,
           items: details.items,
@@ -450,11 +577,12 @@ export function OrderReturnRequest() {
           reasons: details.reasons,
           orders: purchases.data,
           nextOffset: purchases.next_offset,
+          refundWindowDays: purchases.refund_request_window_days,
         });
       })
       .catch(error => { if (!controller.signal.aborted) setLoadError(error); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, orderNumber]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -469,10 +597,11 @@ export function OrderReturnRequest() {
       setOverview(current => ({
         ...current,
         items: current.items.filter(item => String(item.id) !== data.get('item')),
-        cases: [{ order_item_id: selectedItem, status: 'requested' }, ...current.cases],
+        cases: [{ id: result.id, order_item_id: selectedItem, status: 'requested' }, ...current.cases],
       }));
       setSelectedItem(null);
       setReference({ id: result.id, item: selectedItem });
+      setAttempt(previous => previous + 1);
     } catch (error) {
       setSubmitError(error.message);
     } finally {
@@ -484,7 +613,7 @@ export function OrderReturnRequest() {
     setLoadingMore(true);
     setMoreError('');
     try {
-      const result = await ordersApi.list(overview.nextOffset);
+      const result = await ordersApi.list(overview.nextOffset, orderNumber);
       if (!result.success) throw new Error(result.message || 'Could not load more orders.');
       setOverview(current => {
         const orders = new Map(current.orders.map(order => [order.id, order]));
@@ -505,12 +634,16 @@ export function OrderReturnRequest() {
     const requests = entry.order_item_id == null ? orderRequests : itemRequests;
     const key = String(entry.order_item_id ?? entry.order_id);
     // The overview is newest first. Keep the latest request for each item or order.
-    if (!requests.has(key)) requests.set(key, caseStatus(entry));
+    if (!requests.has(key)) requests.set(key, entry);
   }
 
   return (
     <section className="order-case-workspace case-desk account-return-request" aria-labelledby="return-request-title">
-      <h1 id="return-request-title">Completed orders</h1>
+      <h2 id="return-request-title" className="purchase-request-heading">Return / refund</h2>
+      <div className="purchase-request-controls" role="group" aria-label="Return and refund views">
+        <button type="button" aria-pressed={view === 'requests'} onClick={() => setView('requests')}>My requests</button>
+        <button type="button" aria-pressed={view === 'start'} onClick={() => setView('start')}>Start a request</button>
+      </div>
       {!overview && !loadError && <p role="status">Loading completed orders…</p>}
       {loadError && (
         <div className="case-desk__error" role="alert">
@@ -520,60 +653,90 @@ export function OrderReturnRequest() {
           )}
         </div>
       )}
-      {overview && !overview.orders.length && <p>Your completed orders will appear here after delivery.</p>}
-      {overview?.orders.map(order => (
-        <article key={order.id} className="case-request-order">
-          <h2>Order {order.order_no}</h2>
-          <ul className="case-request-items">
-            {order.items.map(item => {
-              const open = selectedItem === item.id;
-              const requestStatus = itemRequests.get(String(item.id)) ?? orderRequests.get(String(order.id));
-              const status = requestStatus ?? (order.payment_status === 'paid' ? 'ineligible' : order.payment_status);
-              return (
-                <li key={item.id}>
-                  <div className="case-request-item">
-                    <div className="case-request-thumb"><OrderItemThumb item={item} /></div>
-                    <div className="case-request-item-info">
-                      <strong>{item.name}</strong>
-                      <small>{[item.size, item.color, 'Qty ' + item.quantity].filter(Boolean).join(' · ')}</small>
-                    </div>
-                    {eligibleItems.has(String(item.id)) ? (
-                      <button
-                        type="button"
-                        aria-label={(open ? 'Cancel request for ' : 'File a request for ') + item.name}
-                        aria-expanded={open}
-                        aria-controls={open ? 'return-form-' + item.id : undefined}
-                        disabled={saving}
-                        onClick={() => { setSubmitError(''); setSelectedItem(open ? null : item.id); }}
-                      >
-                        {open ? 'Cancel' : 'File a request'}
-                      </button>
-                    ) : (
-                      <small className="case-request-status" data-status={status}>
-                        {CUSTOMER_REQUEST_STATUSES[status] || CUSTOMER_REQUEST_STATUSES.ineligible}
-                      </small>
-                    )}
-                  </div>
-                  {open && (
-                    <FileRequestForm item={item} reasons={overview.reasons} onSubmit={handleSubmit} saving={saving} error={submitError} />
-                  )}
-                  {reference?.item === item.id && (
-                    <p className="case-request-confirmation" role="status">
-                      Request {caseNumber(reference.id)} submitted. <Link to="/notifications">View notifications</Link>
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </article>
-      ))}
-      {overview?.nextOffset != null && (
-        <button type="button" className="case-request-more" onClick={loadMoreOrders} disabled={loadingMore}>
-          {loadingMore ? 'Loading…' : 'Load more orders'}
-        </button>
+      {overview && view === 'requests' && (
+        <div className="purchase-request-list">
+          {overview.cases.length === 0 && <p className="purchase-message">You haven't filed any return or refund requests.</p>}
+          {overview.cases.map(request => <RequestCard key={request.id} request={request} onOpen={setSelectedCase} />)}
+        </div>
       )}
-      {moreError && <p className="case-desk__error" role="alert">{moreError}</p>}
+      {overview && view === 'start' && (
+        <>
+          {orderNumber && <Link className="purchase-button purchase-list__more" to="/purchase-history?tab=returns&view=start">See all completed orders</Link>}
+          {!overview.orders.length && <p>{orderNumber ? 'This completed order is unavailable.' : 'Your completed orders will appear here after delivery.'}</p>}
+          {overview?.orders.length > 0 && (
+            <p>File a return or refund request within {overview.refundWindowDays} days of delivery.</p>
+          )}
+          {overview?.orders.map(order => (
+            <article key={order.id} className="case-request-order">
+              <header className="case-request-order-header">
+                <h2>Order {order.order_no}</h2>
+                <p>Paid by <strong>{formatPaymentMethod(order.payment_method)}</strong></p>
+                <p>
+                  {order.refund_window_expired ? 'Request window closed on ' : 'Request by '}
+                  <time dateTime={order.refund_request_deadline}>
+                    {refundDeadlineFormat.format(new Date(order.refund_request_deadline))} PHT
+                  </time>
+                </p>
+              </header>
+              <ul className="case-request-items">
+                {order.items.map(item => {
+                  const canRequest = !order.refund_window_expired && eligibleItems.has(String(item.id));
+                  const open = canRequest && selectedItem === item.id;
+                  const request = itemRequests.get(String(item.id)) ?? orderRequests.get(String(order.id));
+                  const requestStatus = request ? caseStatus(request) : null;
+                  const unavailableStatus = order.refund_window_expired ? 'expired' : 'ineligible';
+                  const status = requestStatus ?? (order.payment_status === 'paid' ? unavailableStatus : order.payment_status);
+                  return (
+                    <li key={item.id}>
+                      <div className="case-request-item">
+                        <PurchaseItem item={item} showStore />
+                        {canRequest ? (
+                          <button
+                            type="button"
+                            aria-label={(open ? 'Cancel request for ' : 'File a request for ') + item.name}
+                            aria-expanded={open}
+                            aria-controls={open ? 'return-form-' + item.id : undefined}
+                            disabled={saving}
+                            onClick={() => { setSubmitError(''); setSelectedItem(open ? null : item.id); }}
+                          >
+                            {open ? 'Cancel' : 'File a request'}
+                          </button>
+                        ) : request ? (
+                          <button type="button" onClick={() => setSelectedCase(request.id)}>
+                            View request · {CUSTOMER_REQUEST_STATUSES[status]}
+                          </button>
+                        ) : (
+                          <small className="case-request-status" data-status={status}>
+                            {CUSTOMER_REQUEST_STATUSES[status] || CUSTOMER_REQUEST_STATUSES.ineligible}
+                          </small>
+                        )}
+                      </div>
+                      {open && (
+                        <FileRequestForm item={item} reasons={overview.reasons} onSubmit={handleSubmit} saving={saving} error={submitError} />
+                      )}
+                      {reference?.item === item.id && (
+                        <p className="case-request-confirmation" role="status">
+                          Request {caseNumber(reference.id)} submitted.
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+          ))}
+          {overview?.nextOffset != null && (
+            <button type="button" className="case-request-more" onClick={loadMoreOrders} disabled={loadingMore}>
+              {loadingMore ? 'Loading…' : 'Load more orders'}
+            </button>
+          )}
+          {moreError && <p className="case-desk__error" role="alert">{moreError}</p>}
+        </>
+      )}
+      {selectedCase !== null && overview && (
+        <CaseDialog key={selectedCase} selection={selectedCase} token={overview.token} customer
+          onClose={() => setSelectedCase(null)} onSaved={() => setAttempt(previous => previous + 1)} />
+      )}
     </section>
   );
 }

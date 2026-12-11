@@ -447,6 +447,7 @@ try {
              LIMIT 5
          )
          SELECT o.id, o.order_no, o.status, o.total, o.created_at,
+                (SELECT pm.method FROM payments pm WHERE pm.order_id = o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method,
                 d.status AS delivery_status, d.carrier, d.tracking_no
          FROM recent_orders o
          LEFT JOIN deliveries d ON d.id = o.delivery_id
@@ -461,6 +462,7 @@ try {
             'status'          => $row['status'],
             'total'           => (float) $row['total'],
             'created_at'      => $row['created_at'],
+            'payment_method'  => $row['payment_method'],
             'delivery_status' => $row['delivery_status'],
             'carrier'         => $row['carrier'],
             'tracking_no'     => $row['tracking_no'],

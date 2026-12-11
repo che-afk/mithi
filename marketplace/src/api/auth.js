@@ -285,7 +285,11 @@ export const checkoutApi = {
 
 /* ── Orders + delivery + notifications ───────────────────────────────── */
 export const ordersApi = {
-  list: (offset = 0) => request(offset ? '/order_page.php?offset=' + encodeURIComponent(offset) : '/order_page.php'),
+  list: (offset = 0, order = '') => {
+    const params = new URLSearchParams({ offset });
+    if (order) params.set('order', order);
+    return request('/order_page.php?' + params);
+  },
 };
 
 export const deliveryApi = {

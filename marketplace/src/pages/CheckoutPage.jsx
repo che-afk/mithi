@@ -3,25 +3,26 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import Navbar from "../components/shared/Navbar";
 import Footer from "../components/shared/Footer";
 import Toast from "../components/shared/Toast";
+import { formatPaymentMethod } from "../components/shared/paymentMethod";
 import { cartApi, checkoutApi } from "../api/auth";
 import { REGIONS } from "../seller-pages/hooks/sellerData";
 
 const PAYMENTS = [
   {
     key: "cod",
-    label: "Cash on Delivery (COD)",
+    label: formatPaymentMethod("cod"),
     hint: "Pay when it arrives",
     disabled: false,
   },
   {
     key: "gcash",
-    label: "GCash (Under Development)",
+    label: `${formatPaymentMethod("gcash")} (Under Development)`,
     hint: "Currently unavailable",
     disabled: true,
   },
   {
     key: "card",
-    label: "Credit / Debit Card (Under Development)",
+    label: `${formatPaymentMethod("card")} (Under Development)`,
     hint: "Currently unavailable",
     disabled: true,
   },
@@ -766,6 +767,9 @@ export default function CheckoutPage() {
           <p style={{ color: "var(--muted)", marginBottom: 6 }}>
             Your order <strong>{placed.order_no}</strong> totals{" "}
             <strong>{peso(placed.total)}</strong>.
+          </p>
+          <p style={{ color: "var(--muted)", marginBottom: 6 }}>
+            Payment method: <strong>{formatPaymentMethod(placed.payment_method)}</strong>
           </p>
           {Number(placed.discount) > 0 && (
             <p

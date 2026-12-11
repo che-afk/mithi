@@ -4,6 +4,7 @@ import SellerShell from "../components/SellerShell";
 import { peso } from "../hooks/sellerData";
 import { pill } from "../hooks/useSeller";
 import { workspaceApiPath, sellerApi } from "../../api/auth";
+import { formatPaymentMethod } from "../../components/shared/paymentMethod";
 
 export default function DashboardPage() {
   const statsRef = useRef(null);
@@ -95,7 +96,7 @@ export default function DashboardPage() {
                   actionHtml = `<span style="font-size:12px;color:var(--muted-foreground)">Not Approved</span>`;
                 }
 
-                return `<tr><td><strong>${escapeHtml(orderKey)}</strong></td><td>${escapeHtml(order.buyer || "")}</td><td>${peso(Number(order.total ?? 0))}</td><td>${pill(order.status)}</td><td>${actionHtml}</td></tr>`;
+                return `<tr><td><strong>${escapeHtml(orderKey)}</strong></td><td>${escapeHtml(order.buyer || "")}</td><td>${peso(Number(order.total ?? 0))}</td><td>${escapeHtml(formatPaymentMethod(order.payment_method))}</td><td>${pill(order.status)}</td><td>${actionHtml}</td></tr>`;
               })
               .join("");
           }
@@ -259,6 +260,7 @@ export default function DashboardPage() {
                   <th>Order</th>
                   <th>Buyer</th>
                   <th>Total</th>
+                  <th>Payment method</th>
                   <th>Status</th>
                   <th>Approval</th>
                 </tr>

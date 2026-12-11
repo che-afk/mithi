@@ -436,6 +436,7 @@ final class SellerProductApi
         $store = $this->requireStore();
         $query = $this->db->prepare("
             SELECT o.id, o.order_no, o.status, o.payment_status, o.total, o.created_at,
+                   (SELECT pm.method FROM payments pm WHERE pm.order_id = o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method,
                    o.ship_name, o.ship_phone, o.ship_city, o.ship_province,
                    d.carrier, d.tracking_no,
                    COUNT(oi.id) AS item_count, COALESCE(SUM(oi.subtotal), 0) AS seller_total
@@ -459,6 +460,7 @@ final class SellerProductApi
             'items' => (int) $row['item_count'],
             'total' => (float) $row['seller_total'],
             'payment_status' => $row['payment_status'],
+            'payment_method' => $row['payment_method'],
             'status' => $row['status'],
             'carrier' => $row['carrier'] ?? '',
             'tracking_no' => $row['tracking_no'] ?? '',

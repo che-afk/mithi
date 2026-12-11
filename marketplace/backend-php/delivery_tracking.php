@@ -213,6 +213,7 @@ try {
             o.shipping_fee,
             o.total,
             o.payment_status,
+            (SELECT pm.method FROM payments pm WHERE pm.order_id = o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method,
             o.created_at,
             o.ship_name,
             o.ship_phone,
@@ -286,6 +287,7 @@ try {
             'shipping_fee' => (float) ($order['shipping_fee'] ?? 0),
             'total' => (float) $order['total'],
             'payment_status' => $order['payment_status'],
+            'payment_method' => $order['payment_method'],
             'created_at' => $order['created_at'],
             'origin' => [
                 'city' => $fetchedItems[0]['store_city'] ?? '',

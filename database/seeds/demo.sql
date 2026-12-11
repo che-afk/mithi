@@ -10,23 +10,24 @@ CREATE TEMPORARY TABLE mithi_demo_items (
     name VARCHAR(180) NOT NULL,
     price DECIMAL(12, 2) NOT NULL,
     photo_slug VARCHAR(100) NOT NULL,
+    payment_method ENUM('gcash', 'cod', 'card') NOT NULL,
     return_status VARCHAR(9),
     return_reason VARCHAR(500),
     return_note VARCHAR(1000)
 );
 
-INSERT INTO mithi_demo_items (item_no, name, price, photo_slug, return_status, return_reason, return_note)
+INSERT INTO mithi_demo_items (item_no, name, price, photo_slug, payment_method, return_status, return_reason, return_note)
 VALUES
-    (1, 'Canvas market tote', 450, 'canvas-market-tote', 'requested',
+    (1, 'Canvas market tote', 450, 'canvas-market-tote', 'gcash', 'requested',
      'Wrong item', 'The tote arrived in a different design.'),
-    (2, 'Handwoven table mat', 320, 'handwoven-table-mat', 'approved',
+    (2, 'Handwoven table mat', 320, 'handwoven-table-mat', 'gcash', 'approved',
      'Item differs from listing', 'The measurements differ from the listing.'),
-    (3, 'Stoneware cup', 280, 'stoneware-cup', 'rejected',
+    (3, 'Stoneware cup', 280, 'stoneware-cup', 'gcash', 'rejected',
      'Missing parts', 'The matching saucer was missing.'),
-    (4, 'Linen pouch', 195, 'linen-pouch', 'refunded',
+    (4, 'Linen pouch', 195, 'linen-pouch', 'gcash', 'refunded',
      'Damaged item', 'The zipper broke on arrival.'),
-    (5, 'Woven basket', 560, 'woven-basket', NULL, NULL, NULL),
-    (6, 'Ceramic planter', 390, 'ceramic-planter', NULL, NULL, NULL);
+    (5, 'Woven basket', 560, 'woven-basket', 'cod', NULL, NULL, NULL),
+    (6, 'Ceramic planter', 390, 'ceramic-planter', 'cod', NULL, NULL, NULL);
 
 START TRANSACTION;
 
@@ -96,7 +97,7 @@ SELECT @mithi_demo_order_base + item_no, CONCAT('M10-DEMO-', item_no), @mithi_de
 FROM mithi_demo_items;
 
 INSERT INTO payments (id, order_id, method, amount, status, paid_at)
-SELECT @mithi_demo_payment_base + item_no, @mithi_demo_order_base + item_no, 'gcash',
+SELECT @mithi_demo_payment_base + item_no, @mithi_demo_order_base + item_no, payment_method,
        price, IF(return_status = 'refunded', 'refunded', 'paid'), NOW()
 FROM mithi_demo_items;
 
@@ -147,15 +148,21 @@ SET @mithi_demo_has_completed_orders = EXISTS (
       AND table_name = 'completed_orders'
       AND table_type = 'BASE TABLE'
 );
+SET @mithi_demo_completed_has_payment_method = EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'completed_orders' AND column_name = 'payment_method'
+);
 SET @mithi_demo_completed_sql = IF(
     @mithi_demo_has_completed_orders,
-    'INSERT INTO completed_orders (
-         order_id, order_no, user_id, payment_status, total, order_created_at, order_updated_at
-     )
-     SELECT o.id, o.order_no, o.user_id, o.payment_status, o.total, o.created_at, o.updated_at
-     FROM orders AS o
-     JOIN mithi_demo_items AS demo_item ON o.id = @mithi_demo_order_base + demo_item.item_no
-     WHERE o.status = ''delivered''',
+    CONCAT(
+        'INSERT INTO completed_orders (order_id, order_no, user_id, payment_status, total, order_created_at, order_updated_at',
+        IF(@mithi_demo_completed_has_payment_method, ', payment_method', ''),
+        ') SELECT o.id, o.order_no, o.user_id, o.payment_status, o.total, o.created_at, o.updated_at',
+        IF(@mithi_demo_completed_has_payment_method, ', demo_item.payment_method', ''),
+        ' FROM orders AS o
+         JOIN mithi_demo_items AS demo_item ON o.id = @mithi_demo_order_base + demo_item.item_no
+         WHERE o.status = ''delivered'''
+    ),
     'SELECT 1'
 );
 PREPARE mithi_demo_completed_insert FROM @mithi_demo_completed_sql;

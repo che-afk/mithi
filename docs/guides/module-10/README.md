@@ -39,7 +39,7 @@ The course handout `MITHI-Module-Roles.pdf` (page 3) identifies the five roles b
    ```
 
 3. Open the five role sessions before presenting. Use separate browser profiles for Customer Support and Finance, since they share the Employee Portal sign-in. These URLs match the presentation ports above.
-4. Prepare a sample JPEG or PNG evidence photo, up to 2 MB. Use **Woven basket** on order `M10-DEMO-5` for the main walkthrough. Its seeded payment is **₱560.00** through GCash. **Ceramic planter** on `M10-DEMO-6` is the spare eligible purchase.
+4. Prepare a sample JPEG or PNG evidence photo, up to 2 MB. Use **Woven basket** on order `M10-DEMO-5` for the main walkthrough. Its seeded payment is **₱560.00** by Cash on Delivery. **Ceramic planter** on `M10-DEMO-6` is the spare eligible purchase.
 
 | Role | Demo sign-in | Demo password |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ Open `M10-DEMO-3` (**Stoneware cup**) in **Disputes** to show the seeded dispute
 | Question | Answer grounded in the system |
 | --- | --- |
 | How does a buyer know what happened? | The order card shows **Processing** for submitted and approved requests, **Under review** for an open dispute, and **Refunded** or **Rejected** after a decision and any applicable payout. Notifications carry case updates. |
-| What makes an item eligible? | The item must belong to the signed-in customer, come from a delivered and paid order, have refundable value, and have no existing request for that purchased line. |
+| What makes an item eligible? | The item must belong to the signed-in customer, come from a paid order delivered less than seven days ago, have refundable value, and have no existing request for that purchased line. |
 | Who makes the decision? | The seller responds and Customer Support documents findings. The Administrator decides escalated requests. Finance can record a payout after approval. |
 | Where does the money move? | The payment provider handles the transfer. Mithi records the completed payout, generates its reference, and reconciles the order and payment records. |
 | How are duplicate payouts prevented? | The server locks the order, checks the current state and prior refund amounts, and commits the payout and related updates together. The database permits one payout record per case. |

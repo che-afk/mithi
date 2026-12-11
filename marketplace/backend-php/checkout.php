@@ -752,6 +752,7 @@ final class CheckoutProcessor
                 'message' => 'Checkout successful. Your order has been placed.',
                 'order_no' => $orderNo,
                 'order_id' => $orderId,
+                'payment_method' => $paymentMethod,
                 'subtotal' => $subtotal,
                 'discount' => $discount,
                 'shipping_fee' => $shippingFee,

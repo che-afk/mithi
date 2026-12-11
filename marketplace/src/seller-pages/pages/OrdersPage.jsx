@@ -4,6 +4,7 @@ import Icon from '../components/Icon';
 import { peso } from '../hooks/sellerData';
 import { pill } from '../hooks/useSeller';
 import { sellerApi } from '../../api/auth';
+import { formatPaymentMethod } from '../../components/shared/paymentMethod';
 
 export default function OrdersPage() {
   const validLabelRef = useRef(null);
@@ -34,7 +35,7 @@ export default function OrdersPage() {
       if (validTotalRef.current) validTotalRef.current.textContent = peso(valid.reduce((sum, order) => sum + order.total, 0));
       if (body) {
         body.innerHTML = rows.map((o) => (
-          `<tr><td>${escapeHtml(o.id)}</td><td>${escapeHtml(o.date)}</td><td>${escapeHtml(o.buyer)}</td><td>${o.items}</td><td>${peso(o.total)}</td><td>${pill(o.status)}</td></tr>`
+          `<tr><td>${escapeHtml(o.id)}</td><td>${escapeHtml(o.date)}</td><td>${escapeHtml(o.buyer)}</td><td>${o.items}</td><td>${peso(o.total)}</td><td>${escapeHtml(formatPaymentMethod(o.payment_method))}</td><td>${pill(o.status)}</td></tr>`
         )).join('');
       }
       if (empty) empty.hidden = rows.length > 0;
@@ -100,7 +101,7 @@ export default function OrdersPage() {
         <div className="table-scroll mt-20">
           <table className="data-table min-640">
             <thead>
-              <tr><th>Orders</th><th>Date</th><th>Buyer</th><th>Item</th><th>Total</th><th>Status</th></tr>
+              <tr><th>Orders</th><th>Date</th><th>Buyer</th><th>Item</th><th>Total</th><th>Payment method</th><th>Status</th></tr>
             </thead>
             <tbody id="orders-body" ref={bodyRef}></tbody>
           </table>

@@ -21,14 +21,14 @@ $db->transaction(function () use ($db, $accounts) {
     $db->query("INSERT INTO stores(owner_id,name,slug) VALUES (?,'Sinta Studio','m10-demo-sinta')",[$ids['seller']]);
     $store=$db->id();
     $products = [
-        ['Canvas market tote', 450, 'canvas-market-tote'],
-        ['Handwoven table mat', 320, 'handwoven-table-mat'],
-        ['Stoneware cup', 280, 'stoneware-cup'],
-        ['Linen pouch', 195, 'linen-pouch'],
-        ['Woven basket', 560, 'woven-basket'],
-        ['Ceramic planter', 390, 'ceramic-planter'],
+        ['Canvas market tote', 450, 'canvas-market-tote', 'gcash'],
+        ['Handwoven table mat', 320, 'handwoven-table-mat', 'gcash'],
+        ['Stoneware cup', 280, 'stoneware-cup', 'gcash'],
+        ['Linen pouch', 195, 'linen-pouch', 'gcash'],
+        ['Woven basket', 560, 'woven-basket', 'cod'],
+        ['Ceramic planter', 390, 'ceramic-planter', 'cod'],
     ];
-    foreach ($products as $i => [$product, $price, $photo]) {
+    foreach ($products as $i => [$product, $price, $photo, $paymentMethod]) {
         $db->query('INSERT INTO products(store_id,name,slug,base_price) VALUES (?,?,?,?)',[$store,$product,"m10-demo-$i",$price]);
         $pid=$db->id();
         $db->query(
@@ -39,7 +39,7 @@ $db->transaction(function () use ($db, $accounts) {
             ship_province,ship_city,ship_barangay,ship_street) VALUES (?,?,'delivered',?,?,'paid','Demo buyer','000','III',
             'Zambales','Olongapo','Demo','Demo')",['M10-DEMO-'.($i+1),$ids['customer'],$price,$price]);
         $order=$db->id();
-        $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,'gcash',?,'paid',NOW())",[$order,$price]);
+        $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,?,?,'paid',NOW())",[$order,$paymentMethod,$price]);
         $db->query('INSERT INTO order_items(order_id,product_id,product_name,unit_price,quantity,subtotal) VALUES (?,?,?,?,1,?)',
             [$order,$pid,$product,$price,$price]);
         $item=$db->id();

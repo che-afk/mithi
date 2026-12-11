@@ -6,7 +6,9 @@ final class CaseService
     public const REASONS = ['Damaged item', 'Wrong item', 'Missing parts', 'Item differs from listing', 'Other'];
     private const SELECT_CASE = "SELECT r.id,r.order_id,r.order_item_id,r.user_id,r.reason,r.status,r.refund_amount,r.requested_at,
         COALESCE(d.kind,'return') AS kind,d.description,o.order_no,i.product_name,u.name AS customer,
-        s.owner_id AS seller_id,s.name AS store,ds.complaint,ds.resolution,pa.external_reference,
+        i.size,i.color,i.quantity,i.subtotal AS item_subtotal,r.resolved_at,
+        (SELECT pi.url FROM product_images pi WHERE pi.product_id=i.product_id ORDER BY pi.sort_order,pi.id LIMIT 1) AS product_image,
+        s.owner_id AS seller_id,s.name AS store,ds.complaint,ds.resolution,pa.external_reference,pa.recorded_at AS refund_processed_at,
         (ds.return_id IS NOT NULL AND ds.resolution IS NULL AND EXISTS(
             SELECT 1 FROM m10_events e WHERE e.return_id=r.id AND e.event='Escalated to administrator'
             AND e.id>COALESCE((SELECT MAX(a.id) FROM m10_events a WHERE a.return_id=r.id AND a.event='Dispute opened'),0)
@@ -39,8 +41,10 @@ final class CaseService
         $rows = $this->db->query(self::SELECT_CASE." WHERE $scope ORDER BY r.id DESC", $args)->fetchAll();
         $items = [];
         if ($this->user['role'] === 'customer') {
+            $deadline = RefundRequestWindow::deadlineSql();
             $items = $this->db->query("SELECT i.id,i.product_name,o.order_no FROM order_items i JOIN orders o ON o.id=i.order_id
                 WHERE o.user_id=? AND o.status='delivered' AND o.payment_status='paid'
+                AND UTC_TIMESTAMP() < $deadline
                 AND o.total>0 AND TRUNCATE(i.subtotal*(o.subtotal-o.discount)/NULLIF(o.subtotal,0),2)>0
                 AND NOT EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id AND (r.order_item_id=i.id OR r.order_item_id IS NULL))
                 ORDER BY o.id DESC,i.id", [$this->user['id']])->fetchAll();
@@ -150,7 +154,9 @@ final class CaseService
             throw new HttpError('Select a request type and reason.',422);
         $note = self::note($input['note'] ?? '');
         return $this->db->transaction(function () use ($input,$kind,$reason,$note,$photo) {
+            $deadline = RefundRequestWindow::deadlineSql();
             $item = $this->db->query("SELECT i.id,i.order_id,o.status,o.payment_status,s.owner_id,
+                UTC_TIMESTAMP() >= $deadline AS refund_window_expired,
                 LEAST(o.total,GREATEST(0,TRUNCATE(i.subtotal*(o.subtotal-o.discount)/NULLIF(o.subtotal,0),2))) AS amount
                 FROM order_items i JOIN orders o ON o.id=i.order_id LEFT JOIN products p ON p.id=i.product_id
                 LEFT JOIN stores s ON s.id=p.store_id WHERE i.id=? AND o.user_id=? FOR UPDATE",
@@ -159,6 +165,10 @@ final class CaseService
                 throw new HttpError('Choose a delivered, paid item with refundable value.',422);
             if ($this->db->query('SELECT id FROM returns WHERE order_id=? AND (order_item_id=? OR order_item_id IS NULL) FOR UPDATE',
                 [$item['order_id'],$item['id']])->fetch()) throw new HttpError('This purchase already has a case.',409);
+            if ($item['refund_window_expired']) {
+                $days = RefundRequestWindow::DAYS;
+                throw new HttpError("The $days-day window to request a return or refund has closed.", 422);
+            }
             $id = $this->insertRecord('returns', [
                 'order_id' => $item['order_id'],
                 'order_item_id' => $item['id'],

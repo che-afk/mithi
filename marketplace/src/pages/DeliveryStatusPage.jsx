@@ -5,6 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import Navbar from '../components/shared/Navbar';
 import Footer from '../components/shared/Footer';
 import Toast from '../components/shared/Toast';
+import { formatPaymentMethod } from '../components/shared/paymentMethod';
 import { deliveryApi } from '../api/auth';
 
 const STEPS = [
@@ -518,7 +519,7 @@ export default function DeliveryStatusPage() {
                       </button>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                      Placed {dateFmt(order.created_at)} · {peso(order.total)} · Payment {order.payment_status}
+                      Placed {dateFmt(order.created_at)} · {peso(order.total)} · {formatPaymentMethod(order.payment_method)} ({order.payment_status})
                     </div>
                   </div>
 

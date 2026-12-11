@@ -18,7 +18,7 @@ const TABS = [
   { key: 'delivery', label: 'Delivery Status', icon: 'truck.svg', to: '/delivery-status' },
   { key: 'viewed', label: 'Last viewed', icon: 'view.svg', to: '/last-viewed' },
   { key: 'orders', label: 'Purchase History', icon: 'cart.svg', to: '/purchase-history' },
-  { key: 'return-refund', label: 'Return/Refund' },
+  { key: 'return-refund', label: 'Return/Refund', to: '/purchase-history?tab=returns' },
   { key: 'notifications', label: 'Notification', icon: 'notif.svg', to: '/notifications' },
   { key: 'settings', label: 'Settings', icon: 'settings.svg' },
 ];
@@ -535,7 +535,6 @@ export default function CustomerProfilePage() {
       else next.set('tab', tab.key);
       return next;
     });
-    if (tab.key === 'return-refund') window.scrollTo(0, 0);
   }
 
   const handle = user.email ? `@${user.email.split('@')[0]}` : '';

@@ -56,7 +56,8 @@ final class PortalService
             case 'transactions':
             case 'checkout':
                 $where = $module === 'checkout' ? "WHERE o.status<>'cancelled' AND (o.status='pending' OR o.payment_status='unpaid')" : '';
-                $rows = $this->listRows("SELECT o.id,o.order_no,u.name AS customer,o.total,o.status,o.payment_status,o.created_at
+                $rows = $this->listRows("SELECT o.id,o.order_no,u.name AS customer,o.total,o.status,o.payment_status,o.created_at,
+                    (SELECT pm.method FROM payments pm WHERE pm.order_id=o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method
                     FROM orders o LEFT JOIN users u ON u.id=o.user_id $where ORDER BY o.id DESC");
                 break;
             case 'financial-reports':
