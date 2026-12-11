@@ -35,11 +35,15 @@ $db->transaction(function () use ($db, $accounts) {
             'INSERT INTO product_images (product_id, url, alt) VALUES (?, ?, ?)',
             [$pid, "/api/images/seller-products/m10-demo-$photo.jpg", $product]
         );
+        // M10-DEMO-2 lets Finance verify a payment before recording its approved demo refund.
+        $orderPaymentStatus = $i === 1 ? 'unpaid' : 'paid';
+        $paymentStatus = $i === 1 ? 'pending' : 'paid';
         $db->query("INSERT INTO orders(order_no,user_id,status,subtotal,total,payment_status,ship_name,ship_phone,ship_region,
-            ship_province,ship_city,ship_barangay,ship_street) VALUES (?,?,'delivered',?,?,'paid','Demo buyer','000','III',
-            'Zambales','Olongapo','Demo','Demo')",['M10-DEMO-'.($i+1),$ids['customer'],$price,$price]);
+            ship_province,ship_city,ship_barangay,ship_street) VALUES (?,?,'delivered',?,?,?,'Demo buyer','000','III',
+            'Zambales','Olongapo','Demo','Demo')",['M10-DEMO-'.($i+1),$ids['customer'],$price,$price,$orderPaymentStatus]);
         $order=$db->id();
-        $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,?,?,'paid',NOW())",[$order,$paymentMethod,$price]);
+        $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,?,?,?,IF(?='paid',NOW(),NULL))",
+            [$order,$paymentMethod,$price,$paymentStatus,$paymentStatus]);
         $db->query('INSERT INTO order_items(order_id,product_id,product_name,unit_price,quantity,subtotal) VALUES (?,?,?,?,1,?)',
             [$order,$pid,$product,$price,$price]);
         $item=$db->id();

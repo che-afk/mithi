@@ -65,6 +65,8 @@ Keep the generated **case number** visible when changing roles. Every presenter 
 
 ### Optional dispute or rejection example
 
+For a Finance-only demo, find `M10-DEMO-2` (**Handwoven table mat**) in **Payment verification** and verify its pending **₱320.00 GCash** payment. Then open its approved case in **Refund processing** and record a simulated payout. Mithi generates a reference at each step.
+
 Open `M10-DEMO-3` (**Stoneware cup**) in **Disputes** to show the seeded dispute record and timeline. For a second live decision, use `M10-DEMO-6` and choose **Reject request** at the Administrator step. The customer can then see **Rejected** on that item.
 
 ## Points to explain to the panel

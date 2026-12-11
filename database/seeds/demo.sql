@@ -87,18 +87,21 @@ PREPARE mithi_demo_image_insert FROM @mithi_demo_image_sql;
 EXECUTE mithi_demo_image_insert;
 DEALLOCATE PREPARE mithi_demo_image_insert;
 
+-- M10-DEMO-2 starts pending verification so Finance can verify it before recording its approved refund.
 INSERT INTO orders (
     id, order_no, user_id, status, subtotal, total, payment_status, ship_name, ship_phone,
     ship_region, ship_province, ship_city, ship_barangay, ship_street
 )
 SELECT @mithi_demo_order_base + item_no, CONCAT('M10-DEMO-', item_no), @mithi_demo_customer,
-       'delivered', price, price, IF(return_status = 'refunded', 'refunded', 'paid'),
+       'delivered', price, price,
+       CASE WHEN item_no = 2 THEN 'unpaid' WHEN return_status = 'refunded' THEN 'refunded' ELSE 'paid' END,
        'Demo buyer', '000', 'III', 'Zambales', 'Olongapo', 'Demo', 'Demo'
 FROM mithi_demo_items;
 
 INSERT INTO payments (id, order_id, method, amount, status, paid_at)
 SELECT @mithi_demo_payment_base + item_no, @mithi_demo_order_base + item_no, payment_method,
-       price, IF(return_status = 'refunded', 'refunded', 'paid'), NOW()
+       price, CASE WHEN item_no = 2 THEN 'pending' WHEN return_status = 'refunded' THEN 'refunded' ELSE 'paid' END,
+       IF(item_no = 2, NULL, NOW())
 FROM mithi_demo_items;
 
 INSERT INTO order_items (id, order_id, product_id, product_name, unit_price, quantity, subtotal)
