@@ -9,7 +9,9 @@ ALTER TABLE returns
     ADD COLUMN approval_source ENUM('system','administrator') NULL,
     ADD COLUMN payout_status ENUM('processing','failed') NULL,
     ADD COLUMN payout_attempt INT UNSIGNED NOT NULL DEFAULT 0,
-    ADD COLUMN submission_key CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    ADD COLUMN submission_key CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL;
+
+ALTER TABLE returns
     ADD UNIQUE KEY m10_submission_key (user_id, submission_key),
     ADD KEY m10_customer_refund_activity (user_id, requested_at);
 
