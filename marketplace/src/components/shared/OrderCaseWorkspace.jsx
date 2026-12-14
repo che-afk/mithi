@@ -11,22 +11,30 @@ const CASE_VIEWS = [
   { key: 'register', label: 'Case register' },
   { key: 'disputes', label: 'Disputes' },
 ];
-const STATUSES = ['requested', 'approved', 'rejected', 'refunded', 'disputed'];
+const STATUS_LABELS = {
+  requested: 'Requested',
+  under_review: 'Under review',
+  pending_admin_approval: 'Pending Administrator approval',
+  auto_approved: 'Automatically approved',
+  approved: 'Approved',
+  processing: 'Payout processing',
+  failed: 'Payout failed',
+  rejected: 'Rejected',
+  refunded: 'Refunded',
+  disputed: 'Disputed',
+};
+const STATUSES = Object.keys(STATUS_LABELS);
 const STATUS_STYLES = {
-  requested: 'pending',
-  approved: 'complete',
-  rejected: 'cancelled',
-  refunded: 'complete',
-  disputed: 'cancelled',
+  requested: 'pending', under_review: 'pending', pending_admin_approval: 'pending',
+  auto_approved: 'complete', approved: 'complete', processing: 'pending', failed: 'cancelled',
+  rejected: 'cancelled', refunded: 'complete', disputed: 'cancelled',
 };
 const CUSTOMER_REQUEST_STATUSES = {
+  ...STATUS_LABELS,
   requested: 'Request received',
-  approved: 'Approved',
   disputed: 'Dispute under review',
   rejected: 'Request declined',
-  refunded: 'Refunded',
   unpaid: 'Awaiting payment',
-  expired: 'Request window closed',
   ineligible: 'Ineligible',
 };
 const ACTION_LABELS = { respond: 'Post seller response', dispute: 'Open dispute' };
@@ -35,7 +43,7 @@ const peso = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP'
 
 const title = value => value.charAt(0).toUpperCase() + value.slice(1);
 const caseNumber = id => 'M10-' + String(id).padStart(4, '0');
-const caseStatus = entry => entry.complaint && !entry.resolution ? 'disputed' : entry.status;
+const caseStatus = entry => entry.workflow_status || entry.status;
 const money = value => value == null ? 'Pending' : peso.format(value);
 const refundDeadlineFormat = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium',
@@ -65,7 +73,7 @@ function exportCases(rows, view) {
   const columns = ['Case', 'Order', 'Product', 'Customer', 'Store', 'Type', 'Reason', 'Refund amount', 'Status', 'Requested at'];
   const records = rows.map(entry => [
     caseNumber(entry.id), entry.order_no, entry.product_name, entry.customer, entry.store,
-    entry.kind, entry.reason, entry.refund_amount, caseStatus(entry), entry.requested_at,
+    entry.kind, entry.reason, entry.refund_amount, STATUS_LABELS[caseStatus(entry)] || caseStatus(entry), entry.requested_at,
   ]);
   const quote = value => {
     const cell = String(value ?? '');
@@ -83,7 +91,7 @@ function exportCases(rows, view) {
 
 function StatusBadge({ entry }) {
   const status = caseStatus(entry);
-  return <span className={`pill ${STATUS_STYLES[status] || 'pending'}`} data-status={status}>{title(status)}</span>;
+  return <span className={`pill ${STATUS_STYLES[status] || 'pending'}`} data-status={status}>{STATUS_LABELS[status] || title(status)}</span>;
 }
 
 function CaseDetails({ entry }) {
@@ -157,7 +165,7 @@ function CustomerCaseDetails({ entry }) {
   const [copyFeedback, setCopyFeedback] = useState('');
   const status = caseStatus(entry);
   const requestId = caseNumber(entry.id);
-  const approval = entry.history.find(event => event.event === 'Request approved');
+  const approval = entry.history.find(event => ['Request approved', 'Automatically approved'].includes(event.event));
   const payout = entry.history.find(event => event.event === 'Refund recorded');
   const timestamps = [
     ['Requested', entry.requested_at],
@@ -220,7 +228,7 @@ function requestItem(request) {
 
 function requestAmountLabel(status) {
   if (status === 'refunded') return 'Refund amount';
-  if (status === 'approved') return 'Approved refund';
+  if (['approved', 'auto_approved', 'processing', 'failed'].includes(status)) return 'Approved refund';
   return 'Requested refund';
 }
 
@@ -256,11 +264,16 @@ function RequestCard({ request, onOpen }) {
   );
 }
 
-function FileRequestForm({ item, reasons, onSubmit, saving, error }) {
+function FileRequestForm({ item, reasons, standardReason, eligibility, onSubmit, saving, error }) {
+  const [reason, setReason] = useState('');
+  const [requestKey] = useState(() => crypto.randomUUID());
+  const standardBlocker = eligibility.standard_request_blocker;
+
   return (
     <form id={'return-form-' + item.id} className="case-request-form" onSubmit={onSubmit}>
       <h3>File a request</h3>
       <input type="hidden" name="item" value={item.id} />
+      <input type="hidden" name="submission_key" value={requestKey} />
       <label>Request type
         <select name="kind" required>
           <option value="return">Return and refund</option>
@@ -268,12 +281,45 @@ function FileRequestForm({ item, reasons, onSubmit, saving, error }) {
         </select>
       </label>
       <label>Reason
-        <select name="reason" required>{reasons.map(reason => <option key={reason}>{reason}</option>)}</select>
+        <select name="reason" value={reason} onChange={event => setReason(event.target.value)} required>
+          <option value="" disabled>Select a reason</option>
+          {reasons.map(value => (
+            <option key={value} value={value} disabled={value === standardReason && Boolean(standardBlocker)}>
+              {value === standardReason ? 'Other order issue' : value}
+            </option>
+          ))}
+        </select>
+      </label>
+      {standardBlocker && <small>{standardBlocker} You can still report a product issue.</small>}
+      {reason === standardReason && (
+        <label className="case-request-conditions">
+          <input type="checkbox" name="standard_conditions" value="1" required />
+          <span>
+            I confirm that the item is unused, unwashed and undamaged, with its original packaging, tags, manuals,
+            accessories and freebies where applicable. The item and reason meet the <Link to="/terms#return">standard return conditions</Link>.
+          </span>
+        </label>
+      )}
+      <label>Requested refund (PHP)
+        <input type="number" name="requested_amount" min="0.01" step="0.01"
+          max={eligibility.refundable_amount} defaultValue={eligibility.refundable_amount} required />
+        <small>Remaining paid item value {purchaseMoney(eligibility.refundable_amount)}</small>
+      </label>
+      <label>Item condition
+        <select name="condition" required defaultValue="">
+          <option value="" disabled>Select a condition</option>
+          <option value="as_received">In the condition it arrived in</option>
+          <option value="changed">Used or changed after delivery</option>
+        </select>
       </label>
       <label>What happened?<textarea name="note" maxLength={1000} required /></label>
       <label>Product evidence (required)
         <input type="file" name="evidence" accept="image/jpeg,image/png" required />
-        <small>JPEG or PNG, up to 2 MB</small>
+        <small>Photo or screenshot of the item, delivery, or issue. JPEG or PNG, up to 2 MB.</small>
+      </label>
+      <label>Packaging evidence
+        <input type="file" name="packaging_evidence" accept="image/jpeg,image/png" />
+        <small>Include a separate packaging photo for fragile items. JPEG or PNG, up to 2 MB.</small>
       </label>
       {error && <p className="case-desk__error" role="alert">{error}</p>}
       <button type="submit" className="case-desk__primary" disabled={saving}>
@@ -357,6 +403,10 @@ function CaseDialog({ selection, token, onClose, onSaved, customer = false }) {
           <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : submitLabel}</button>
         </form>
       )}
+      <label>Packaging evidence
+        <input type="file" name="packaging_evidence" accept="image/jpeg,image/png" />
+        <small>Include a separate packaging photo for fragile items. JPEG or PNG, up to 2 MB.</small>
+      </label>
       {error && <p className="case-desk__error" role="alert">{error}</p>}
     </dialog>
   );
@@ -415,7 +465,7 @@ function ResolutionDesk({ view, order, onClearOrder }) {
         <dl className="stats-grid" aria-label="Case summary">
           {[
             ['Total cases', cases.length, 'receipt-text'],
-            ['Awaiting review', cases.filter(entry => caseStatus(entry) === 'requested').length, 'circle'],
+            ['Awaiting review', cases.filter(entry => ['requested', 'under_review', 'pending_admin_approval'].includes(caseStatus(entry))).length, 'circle'],
             ['Open disputes', cases.filter(entry => caseStatus(entry) === 'disputed').length, 'triangle-alert'],
             ['Awaiting payout', cases.filter(entry => entry.status === 'approved').length, 'wallet'],
           ].map(([label, count, icon]) => (
@@ -461,7 +511,7 @@ function ResolutionDesk({ view, order, onClearOrder }) {
                   <span className="sr-only">Filter by status</span>
                   <select className="control" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }}>
                     <option value="">All statuses</option>
-                    {STATUSES.map(value => <option key={value} value={value}>{title(value)}</option>)}
+                    {STATUSES.map(value => <option key={value} value={value}>{STATUS_LABELS[value]}</option>)}
                   </select>
                   <Icon name="chevron-down" />
                 </label>
@@ -575,6 +625,7 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
           items: details.items,
           cases: details.cases,
           reasons: details.reasons,
+          standardReason: details.standard_reason,
           orders: purchases.data,
           nextOffset: purchases.next_offset,
           refundWindowDays: purchases.refund_request_window_days,
@@ -597,10 +648,10 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
       setOverview(current => ({
         ...current,
         items: current.items.filter(item => String(item.id) !== data.get('item')),
-        cases: [{ id: result.id, order_item_id: selectedItem, status: 'requested' }, ...current.cases],
+        cases: [{ ...result, order_item_id: selectedItem }, ...current.cases.filter(entry => String(entry.id) !== String(result.id))],
       }));
       setSelectedItem(null);
-      setReference({ id: result.id, item: selectedItem });
+      setReference({ id: result.id, item: selectedItem, status: result.workflow_status });
       setAttempt(previous => previous + 1);
     } catch (error) {
       setSubmitError(error.message);
@@ -627,7 +678,7 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
     }
   }
 
-  const eligibleItems = new Set((overview?.items || []).map(item => String(item.id)));
+  const eligibleItems = new Map((overview?.items || []).map(item => [String(item.id), item]));
   const itemRequests = new Map();
   const orderRequests = new Map();
   for (const entry of overview?.cases || []) {
@@ -664,7 +715,10 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
           {orderNumber && <Link className="purchase-button purchase-list__more" to="/purchase-history?tab=returns&view=start">See all completed orders</Link>}
           {!overview.orders.length && <p>{orderNumber ? 'This completed order is unavailable.' : 'Your completed orders will appear here after delivery.'}</p>}
           {overview?.orders.length > 0 && (
-            <p>File a return or refund request within {overview.refundWindowDays} days of delivery.</p>
+            <p>
+              Standard requests are open for {overview.refundWindowDays} days after delivery.
+              You can still report defects or other product issues after that. <Link to="/terms#return">Return and refund conditions</Link>
+            </p>
           )}
           {overview?.orders.map(order => (
             <article key={order.id} className="case-request-order">
@@ -672,7 +726,7 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
                 <h2>Order {order.order_no}</h2>
                 <p>Paid by <strong>{formatPaidBy(order.payment_method)}</strong></p>
                 <p>
-                  {order.refund_window_expired ? 'Request window closed on ' : 'Request by '}
+                  {order.refund_window_expired ? 'Standard request window closed on ' : 'Standard requests by '}
                   <time dateTime={order.refund_request_deadline}>
                     {refundDeadlineFormat.format(new Date(order.refund_request_deadline))} PHT
                   </time>
@@ -680,12 +734,12 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
               </header>
               <ul className="case-request-items">
                 {order.items.map(item => {
-                  const canRequest = !order.refund_window_expired && eligibleItems.has(String(item.id));
+                  const eligibility = eligibleItems.get(String(item.id));
+                  const canRequest = Boolean(eligibility);
                   const open = canRequest && selectedItem === item.id;
                   const request = itemRequests.get(String(item.id)) ?? orderRequests.get(String(order.id));
                   const requestStatus = request ? caseStatus(request) : null;
-                  const unavailableStatus = order.refund_window_expired ? 'expired' : 'ineligible';
-                  const status = requestStatus ?? (order.payment_status === 'paid' ? unavailableStatus : order.payment_status);
+                  const status = requestStatus ?? (order.payment_status === 'paid' ? 'ineligible' : order.payment_status);
                   return (
                     <li key={item.id}>
                       <div className="case-request-item">
@@ -712,11 +766,20 @@ export function OrderReturnRequest({ orderNumber = '', startRequest = false }) {
                         )}
                       </div>
                       {open && (
-                        <FileRequestForm item={item} reasons={overview.reasons} onSubmit={handleSubmit} saving={saving} error={submitError} />
+                        <FileRequestForm
+                          item={item}
+                          reasons={overview.reasons}
+                          standardReason={overview.standardReason}
+                          eligibility={eligibility}
+                          onSubmit={handleSubmit}
+                          saving={saving}
+                          error={submitError}
+                        />
                       )}
                       {reference?.item === item.id && (
                         <p className="case-request-confirmation" role="status">
-                          Request {caseNumber(reference.id)} submitted.
+                          {caseNumber(reference.id)} · {CUSTOMER_REQUEST_STATUSES[reference.status]}.
+                          {reference.status === 'auto_approved' && ' Your payout is pending.'}
                         </p>
                       )}
                     </li>

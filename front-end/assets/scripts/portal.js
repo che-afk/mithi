@@ -12,17 +12,20 @@ const pageSize = 10;
 const state = {session: null, portal: null, module: null, rows: [], options: {}, page: 0, request: 0};
 const caseColumns = ['case_no', 'order_no', 'product_name', 'request_type', 'payment_method', 'refund_amount', 'status'];
 const caseViews = {
-  disputes: {report: 'disputes', includes: row => row.complaint !== null || row.status === 'requested'},
-  'refund-approval': {report: 'approvals', includes: row => Boolean(Number(row.escalated))},
-  'refund-processing': {report: 'refunds', includes: row => row.kind === 'refund' || ['approved', 'refunded'].includes(row.status)}
+  disputes: { includes: row => row.complaint !== null || row.status === 'requested' },
+  'refund-approval': { includes: row => Boolean(Number(row.escalated)) },
+  'refund-processing': { includes: row => ['approved', 'refunded'].includes(row.status) },
+  'refund-automation-logs': { includes: row => row.automation_result !== null }
 };
 const isCaseModule = key => Object.hasOwn(caseViews, key);
 const caseNumber = id => 'M10-'+String(id).padStart(4, '0');
-const caseStatus = row => row.complaint !== null && row.resolution === null ? 'disputed' : row.status;
+const caseStatus = row => row.workflow_status || row.status;
 const modules = {
   disputes: caseColumns,
   'refund-approval': caseColumns,
-  'refund-processing': caseColumns,
+  'refund-processing': ['case_no', 'order_no', 'customer', 'product_name', 'payment_method', 'refund_amount', 'approval_source', 'status'],
+  'refund-automation': ['name', 'parent', 'effective_profile'],
+  'refund-automation-logs': ['case_no', 'product_name', 'category_name', 'refund_amount', 'automation_result', 'status'],
   'staff-accounts': ['first_name', 'last_name', 'email', 'role', 'status'],
   announcements: ['title', 'author', 'audience', 'status', 'created_at'],
   notifications: ['title', 'kind', 'status', 'created_at'],
@@ -56,10 +59,16 @@ const labels = {
   commission: 'Commission', period: 'Month', code: 'Voucher code', excerpt: 'Review excerpt', is_active: 'Availability',
   case_no: 'Case', product_name: 'Product', request_type: 'Type', requested_at: 'Requested at', external_reference: 'Completed payout reference',
   order_total: 'Order total', order_payment_status: 'Order payment status', captured_amount: 'Recorded paid amount',
-  previous_refund_amount: 'Previously refunded', approved_refund_amount: 'Approved refund'
+  previous_refund_amount: 'Previously refunded', reserved_refund_amount: 'Reserved for other payouts', approved_refund_amount: 'Approved refund',
+  effective_profile: 'Applied profile', profile: 'Category profile', automation_result: 'Original decision',
+  automation_reason: 'Decision reason', category_name: 'Product category', approval_source: 'Approval source',
+  automatic_limit: 'Automatic approval limit (PHP)', support_limit: 'Customer Support limit (PHP)',
+  recent_request_limit: 'Prior requests allowed in 30 days', refundable_item_value: 'Paid item value',
+  payout_attempt_reference: 'Payout attempt reference'
 };
 const amounts = new Set(['amount', 'total', 'refunds', 'commission', 'balance', 'captured', 'net_captures', 'min_subtotal',
-  'refund_amount', 'payment_amount', 'order_total', 'captured_amount', 'previous_refund_amount', 'approved_refund_amount']);
+  'refund_amount', 'payment_amount', 'order_total', 'captured_amount', 'previous_refund_amount', 'approved_refund_amount',
+  'reserved_refund_amount', 'automatic_limit', 'support_limit', 'refundable_item_value']);
 const dates = new Set(['created_at', 'recorded_at', 'starts_at', 'ends_at', 'requested_at']);
 const statuses = new Set(['status', 'payment_status', 'owner_status', 'order_payment_status']);
 const paymentMethodLabels = new Map([
@@ -69,6 +78,7 @@ const paymentMethodLabels = new Map([
 ]);
 const creation = {
   announcements: 'Publish announcement', tickets: 'New ticket', complaints: 'Log complaint', inquiries: 'Log inquiry',
+  'refund-automation': 'Edit automation policy',
   commissions: 'Record commission', vouchers: 'Create voucher', promotions: 'New promotion', campaigns: 'New campaign',
   'flash-sales': 'New flash sale', reviews: 'Log review report', categories: 'Add category', subcategories: 'Add subcategory',
   brands: 'Add brand', attributes: 'Add attribute', tags: 'Add product tag', 'staff-accounts': 'Create staff account'
@@ -177,7 +187,13 @@ function navigate() {
 async function moduleRecords(key) {
   if (isCaseModule(key)) {
     const {cases} = await api('overview');
-    const rows = cases.filter(caseViews[key].includes).map(row => ({
+    const queue = cases.filter(caseViews[key].includes);
+    if (key === 'disputes' && state.session.user.role === 'support') {
+      const priority = row => ['requested', 'under_review', 'disputed'].includes(row.workflow_status)
+        ? (Number(row.refund_priority) ? 2 : 1) : 0;
+      queue.sort((first, second) => priority(second) - priority(first));
+    }
+    const rows = queue.map(row => ({
       ...row, case_no: caseNumber(row.id), request_type: row.kind, status: caseStatus(row)
     }));
     return {rows, options: {}};
@@ -205,7 +221,10 @@ async function loadRecords() {
     if (request !== state.request) return;
     state.rows = result.rows;
     state.options = result.options;
-    $('recordStatus').textContent = '';
+    $('recordStatus').textContent = key === 'refund-automation'
+      ? 'Automatic approval '+(Number(state.options.settings.is_enabled) ? 'enabled' : 'disabled')+
+        ' · '+currency.format(state.options.settings.automatic_limit)+' automatic approval limit'
+      : '';
     const filterValue = $('filter').value;
     const values = [...new Set(state.rows.map(row => row.status).filter(Boolean))].sort();
     $('filter').innerHTML = '<option value="">All statuses</option>'+values.map(value =>
@@ -252,9 +271,17 @@ function display(key, row) {
     return paymentMethodLabels.get(methodKey) ?? paymentMethodLabels.get('cod');
   }
   if (value === null || value === undefined || value === '') return '—';
+  if (key === 'status' || key === 'automation_result') {
+    const statusLabels = {auto_approved:'Automatically approved',processing:'Payout processing',failed:'Failed',
+      pending_admin_approval:'Pending Administrator approval',admin_review:'Administrator review required',
+      support_review:'Customer Support review'};
+    return statusLabels[value] || human(value);
+  }
   if (amounts.has(key)) return currency.format(value);
   if (key === 'value') return row.type === 'percent' ? Number(value)+'%' : currency.format(value);
   if (key === 'audience') return audience(value);
+  if (['profile', 'effective_profile'].includes(key)) return state.options.profiles?.[value] || human(value);
+  if (key === 'approval_source') return human(value);
   if (key === 'role') return state.options.staffRoles?.[value] || human(value);
   if (dates.has(key)) return String(value).slice(0, 16).replace('T', ' ');
   if (statuses.has(key) || ['type','reason','kind','request_type'].includes(key)) {
@@ -315,6 +342,7 @@ const ticketFields = [text('subject',180),text('contact',190),area('message')];
 const staffPassword = text('password', 200, false, 'password');
 const caseActionLabels = {
   approve: 'Approve request', reject: 'Reject request', record: 'Record completed refund',
+  override: 'Overturn automatic approval', 'start-payout': 'Start payout', 'fail-payout': 'Record confirmed payout failure',
   'support-note': 'Add support response', escalate: 'Escalate to administrator'
 };
 const ticketUpdate = [select('status', {open:'Open',in_progress:'In progress',resolved:'Resolved'}),area('resolution',4000,true)];
@@ -322,10 +350,16 @@ const reportUpdate = [select('status', {reported:'Reported',removal_requested:'R
 const fieldTitles = {enabled:'Availability', contact:'Customer name or email', usage_limit:'Usage limit (optional)',
   product_id:'Product', order_id:'Order', parent_id:'Parent category',
   source_reference:'Review ID or URL', note:'Reconciliation note', slug:'URL slug', decision:'Decision notes',
+  is_enabled:'Automatic approval', external_reference:'Confirmed transfer reference',
   starts_at:'Starts (marketplace local time)', ends_at:'Ends (marketplace local time)'};
 
 function createFields(key) {
   switch (key) {
+    case 'refund-automation': return [
+      select('is_enabled', {'0': 'Disabled', '1': 'Enabled'}),
+      number('automatic_limit'), number('support_limit'), number('recent_request_limit', 2, true),
+      {name: 'eligible_reasons', checkboxes: state.options.reasons}
+    ];
     case 'staff-accounts': return [text('first_name', 60), text('last_name', 60), text('email', 190, false, 'email'),
       select('role', state.options.roles), staffPassword];
     case 'announcements': return [text('title',180),select('audience',{all:'All staff', ...state.options.audiences}),area('message')];
@@ -349,6 +383,11 @@ function fieldMarkup(field, data) {
   const required = field.optional ? '' : ' required';
   const safeValue = escapeHtml(value);
   let input;
+  if (field.checkboxes) {
+    return '<fieldset><legend>Reasons eligible for automatic approval</legend>'+field.checkboxes.map(choice =>
+      '<label><span><input type="checkbox" name="'+name+'[]" value="'+escapeHtml(choice)+'"'+
+      ((value || []).includes(choice) ? ' checked' : '')+'> '+escapeHtml(choice)+'</span></label>').join('')+'</fieldset>';
+  }
   if (field.type === 'password') {
     return '<div class="dialog-field"><label for="recordPassword">'+escapeHtml(field.label || 'Password')+'</label>'+
       '<div class="password-field"><input id="recordPassword" name="password" type="password" minlength="12" maxlength="'+field.max+
@@ -372,15 +411,19 @@ function fieldMarkup(field, data) {
   return '<label>'+escapeHtml(field.label || fieldTitles[name] || labels[name] || human(name))+input+'</label>';
 }
 
-function recordRefundInstructions(row) {
+function recordRefundInstructions(row, action) {
   const review = row.payout_review;
   const summary = review ? recordDetails({...review, order_no: row.order_no}, [
-    'order_no', 'order_total', 'order_payment_status', 'captured_amount', 'previous_refund_amount', 'approved_refund_amount'
+    'order_no', 'order_total', 'order_payment_status', 'captured_amount', 'previous_refund_amount',
+    'reserved_refund_amount', 'approved_refund_amount'
   ]) : '';
   const blocker = review?.blocker ? '<p class="error" role="status">'+escapeHtml(review.blocker)+'</p>' : '';
-  return '<p>Confirm the completed transfer with the payment provider. Mithi generates its payout reference when you record the refund.</p>'+
-    summary+blocker+
-    '<p>In the required note, enter the amount sent, the payout channel, and how you verified completion. Include the provider’s transfer reference if available.</p>';
+  const instructions = {
+    'start-payout': 'Reserve this amount before transferring it through the original payment channel. For a retry, confirm the earlier attempt failed before sending funds.',
+    record: 'Confirm that the transfer completed. Enter the reference from the provider or the verified cash refund receipt.',
+    'fail-payout': 'Record a failure after confirming that no funds were sent. Include the result of the reconciliation in your note.'
+  };
+  return '<p>'+instructions[action]+'</p>'+summary+blocker;
 }
 
 function promptAction(title, action, fields, row = {}) {
@@ -389,8 +432,8 @@ function promptAction(title, action, fields, row = {}) {
   if (action === 'staff-delete') {
     const name = [row.first_name, row.last_name].filter(Boolean).join(' ');
     details = '<p>Deactivate '+escapeHtml(name)+'? The account will lose access and its records will be preserved.</p>';
-  } else if (action === 'record') {
-    details = recordRefundInstructions(row);
+  } else if (['start-payout', 'fail-payout', 'record'].includes(action)) {
+    details = recordRefundInstructions(row, action);
   } else if (action === 'verify') {
     details = '<p>Confirm that the payment or cash collection is complete. Mithi adds a reference when you verify the payment.</p>'+
       recordDetails(row, ['order_no', 'method', 'amount']);
@@ -416,7 +459,8 @@ function promptAction(title, action, fields, row = {}) {
     const form = event.currentTarget;
     const data = new FormData(form);
     data.append('action', action);
-    if (row.id !== undefined) data.append('id', row.id);
+    if (row.id !== undefined && action !== 'update-policy') data.append('id', row.id);
+    if (['start-payout', 'fail-payout', 'record'].includes(action)) data.append('payout_attempt', row.payout_attempt);
     const submit = form.querySelector('button');
     submit.disabled = true;
     $('dialogError').textContent = '';
@@ -427,7 +471,7 @@ function promptAction(title, action, fields, row = {}) {
       else result = await api('portal-update', {module}, data);
       if (state.module?.key === module) {
         if (form.isConnected && $('dialog').open) {
-          if (action === 'record') await openCase(row);
+          if (['start-payout', 'fail-payout', 'record', 'override'].includes(action)) await openCase(row);
           else if (action === 'verify') {
             openDialog('Payment verified', recordDetails({...row, reference: result.reference}, ['order_no', 'method', 'amount', 'reference']));
           } else $('dialog').close();
@@ -446,6 +490,7 @@ function recordActions(key, row) {
   switch (key) {
     case 'announcements': case 'notifications': return row.status === 'unread' ? [['Mark as read','read',[]]] : [];
     case 'tickets': case 'complaints': case 'inquiries': return [['Update status','update',ticketUpdate]];
+    case 'refund-automation': return [['Edit category profile', 'update-category', [select('profile', state.options.profiles)]]];
     case 'payments': return row.status === 'pending' ? [['Verify payment','verify',[]]] : [];
     case 'vouchers': return row.status === 'disabled' ? [['Enable voucher','enable',[]]] : [['Disable voucher','disable',[]]];
     case 'reviews': case 'reported-reviews': case 'inappropriate-content': return [['Record decision','update',reportUpdate]];
@@ -493,13 +538,21 @@ async function openCase(row) {
     const detail = await api('detail', {id: row.id});
     if (!loading.isConnected || !$('dialog').open) return;
 
-    const fields = ['order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'payment_method'];
+    const fields = ['order_no', 'product_name', 'customer', 'store', 'request_type', 'reason'];
+    if (detail.payment_method) fields.push('payment_method');
     if (detail.payment_method) fields.push('payment_amount', 'payment_status');
     fields.push('refund_amount', 'status', 'requested_at');
     const caseRecord = {
       ...detail, status: caseStatus(detail), request_type: detail.kind, product_name: detail.product_name || 'Order-level request'
     };
+    if (detail.approval_source) fields.push('approval_source');
+    if (detail.automation_result) fields.push('automation_result', 'automation_reason', 'category_name',
+      'refundable_item_value', 'automatic_limit', 'support_limit');
     if (detail.external_reference) fields.push('external_reference');
+    if (detail.payout_status === 'processing') {
+      fields.push('payout_attempt_reference');
+      caseRecord.payout_attempt_reference = title+'-'+detail.payout_attempt;
+    }
 
     const evidence = detail.evidence.map((photo, i) =>
       '<a class="evidence-link" target="_blank" rel="noopener" href="api.php?route=photo&amp;id='+Number(row.id)+'&amp;photo='+Number(photo)+
@@ -514,6 +567,7 @@ async function openCase(row) {
       '<section><h3>Case history</h3>'+(history ? '<ol>'+history+'</ol>' : '<p>No history has been recorded for this case.</p>')+'</section></div>';
     const actions = detail.actions.map(action => {
       const fields = [{...area('note', 1000), label: action === 'record' ? 'Confirmation note' : 'Decision or response'}];
+      if (action === 'record') fields.unshift(text('external_reference', 100));
       return [caseActionLabels[action], action, fields];
     });
     openRecordDialog(title, content, actions, {...caseRecord, case_no: title});
@@ -528,9 +582,12 @@ async function openCase(row) {
 function exportReport() {
   const key = state.module.key;
   const isCase = isCaseModule(key);
-  const columns = isCase
-    ? ['case_no', 'order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'payment_method', 'refund_amount', 'status', 'requested_at']
-    : modules['financial-reports'];
+  const columns = key === 'refund-automation-logs'
+    ? [...modules[key], 'automation_reason', 'automatic_limit', 'support_limit', 'requested_at']
+    : isCase
+      ? ['case_no', 'order_no', 'product_name', 'customer', 'store', 'request_type', 'reason', 'payment_method',
+        'refund_amount', 'approval_source', 'status', 'requested_at']
+      : modules['financial-reports'];
   const rows = filteredRows().map(row => columns.map(key => key === 'payment_method' ? display(key, row) : row[key]));
   const values = [columns.map(key => labels[key] || human(key)), ...rows];
   const csv = values.map(line => line.map(value => '"'+String(value ?? '').replaceAll('"','""')+'"').join(',')).join('\r\n');
@@ -585,8 +642,8 @@ $('next').onclick = () => { state.page++; renderRecords(); };
 $('export').onclick = exportReport;
 $('createRecord').onclick = () => {
   const key = state.module.key;
-  const actions = {announcements: 'publish', 'staff-accounts': 'staff-create'};
-  promptAction(creation[key], actions[key] || 'create', createFields(key));
+  const actions = {announcements: 'publish', 'staff-accounts': 'staff-create', 'refund-automation': 'update-policy'};
+  promptAction(creation[key], actions[key] || 'create', createFields(key), state.options.settings);
 };
 $('recordRows').onclick = event => {
   const button = event.target.closest('[data-record]');

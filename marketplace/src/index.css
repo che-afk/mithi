@@ -1269,6 +1269,8 @@
     font: 800 15px/1.35 'Montserrat', sans-serif;
   }
   .policy-section p { margin: 0; color: var(--slate-d); font-size: 13px; line-height: 1.75; }
+  .policy-sources { margin: 8px 0 0; padding-left: 18px; list-style: disc; font-size: 13px; }
+  .policy-sources a { text-decoration: underline; }
 
   @media (max-width: 760px) {
     .policy-hero-top { display: flex; flex-wrap: wrap; justify-content: center; }

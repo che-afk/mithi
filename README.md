@@ -23,7 +23,7 @@ On the Render hostname, the marketplace starts at `/`, Seller Center at `/seller
 
 1. Start MySQL or MariaDB in XAMPP and select your `mithi_v2` database. For a fresh database, create it in phpMyAdmin and import [01-empty-marketplace.sql](database/migrations/01-empty-marketplace.sql). On an existing Mithi V2 database, start with the migrations that are still pending.
    In XAMPP, set `max_allowed_packet=4M` in the MariaDB `[mysqld]` configuration to support evidence uploads up to 2 MB.
-2. Apply [02-module10.sql](database/migrations/02-module10.sql) and [04-portals.sql](database/migrations/04-portals.sql) if those features are missing. Then apply [05-marketplace.sql](database/migrations/05-marketplace.sql) to add the tables and account fields used by the marketplace.
+2. Apply [02-module10.sql](database/migrations/02-module10.sql) and [04-portals.sql](database/migrations/04-portals.sql) if those features are missing. Then apply [05-marketplace.sql](database/migrations/05-marketplace.sql) and [07-refund-automation.sql](database/migrations/07-refund-automation.sql). Apply migration 07 to existing Module 10 databases before using the updated application.
 3. Configure the shared database in `back-end/config/settings.php` using [settings.example.php](back-end/config/settings.example.php). You can also set `DB_DSN`, `DB_USER` and `DB_PASSWORD` in the shell. PHP 8.1 or newer and Node.js 22.12 or newer are required.
 4. From the project root in PowerShell, build the marketplace, provision the classroom staff accounts, and start the four workspaces.
 
@@ -61,8 +61,10 @@ Sign in with your staff email and password. Mithi reads your role from your acco
 
 - **Employee Portal** hosts announcements, notifications, and the tools assigned to Customer Support or Finance.
 - **Administrator Portal** hosts transaction monitoring, financial reports, disputes, refund approval, announcements, and staff account management.
-- **Disputes** opens inside the Administrator and Customer Support portals. **Refund approval** is in the Administrator Portal and **Refund processing** is in the Finance workspace. Refund records reconcile completed payouts. Payment transfers happen through the payment provider.
-- Customer **Purchase History** lists items from completed orders. Customers file requests from **My Account → Return/Refund** within seven days of delivery by selecting an eligible completed item and attaching a JPEG or PNG up to 2 MB. Updates appear in **Notifications**. Seller Center includes **Case register** and **Disputes** under **Cases & Disputes**.
+- **Refund Automation Settings** lets the Administrator change the default ₱500 automatic approval limit, the ₱3,000 Customer Support threshold, eligible reasons, category profiles, and the recent request limit. Eligible refund-only requests reach Finance directly. Higher-risk cases go through Customer Support and Administrator review. Food and other perishable requests receive priority in the review queue.
+- **Automated Refund Logs** shows the original decision, applied limits, and case history. The Administrator can overturn automatic approval before a payout is in progress or after Finance confirms failure.
+- **Refund processing** lets Finance start a payout, record a confirmed failure, or record a completed transfer with its confirmation reference. Mithi records the payout after Finance verifies it through the payment channel. The checkout currently has no provider refund API integration.
+- Customer **Purchase History** lists items from completed orders. Customers file requests from **My Account → Return/Refund** by selecting an eligible completed item and attaching a JPEG or PNG up to 2 MB per photo. Fragile items need a separate packaging photo to qualify for automatic approval. Partial refunds use the remaining discounted item balance. Checkout saves the purchased category for evaluation so later listing edits do not change the category of an existing purchase. The order serves as proof of purchase. Standard requests are open for seven days after delivery, and customers can report product issues after that window. Updates appear in **Notifications**. Seller Center includes **Case register** and **Disputes** under **Cases & Disputes**.
 - Payments, stores, and categories use shared marketplace records.
 
 ## Project structure

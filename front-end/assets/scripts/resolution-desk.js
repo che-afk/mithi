@@ -4,16 +4,19 @@ const params = new URLSearchParams(location.search);
 const marketplace = location.pathname === '/resolution/';
 const order = marketplace ? params.get('order') : null;
 const marketplaceLogin = () => (state.user?.role === 'seller' || params.get('area') === 'seller') ? '/seller/login' : '/login';
-const state = {token: '', user: null, cases: [], items: [], reasons: [], view: 'all', page: 0};
+const state = {token: '', user: null, cases: [], items: [], reasons: [], standard_reason: '', view: 'all', page: 0};
 const views = {all: 'Case register', disputes: 'Disputes', refunds: 'Refund tracking', approvals: 'Refund approval'};
 const labels = {respond:'Post seller response',approve:'Approve request',reject:'Reject request',dispute:'Open dispute',
   uphold:'Uphold rejection',overturn:'Approve disputed request',record:'Record completed refund',
-  'support-note':'Add support response',escalate:'Escalate to administrator'};
+  'support-note':'Add support response',escalate:'Escalate to administrator',override:'Overturn automatic approval',
+  'start-payout':'Start payout','fail-payout':'Record confirmed payout failure'};
 const money = value => value == null ? 'Pending' : new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(value);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const title = value => value.charAt(0).toUpperCase()+value.slice(1);
-const statusOf = c => c.complaint && !c.resolution ? 'disputed' : c.status;
-const badge = c => '<span class="badge '+esc(statusOf(c))+'">'+esc(title(statusOf(c)))+'</span>';
+const statusOf = c => c.workflow_status || c.status;
+const statusLabel = status => ({auto_approved:'Automatically approved',processing:'Payout processing',failed:'Payout failed',
+  pending_admin_approval:'Pending Administrator approval'}[status] || title(status.replaceAll('_',' ')));
+const badge = c => '<span class="badge '+esc(statusOf(c))+'">'+esc(statusLabel(statusOf(c)))+'</span>';
 const number = id => 'M10-'+String(id).padStart(4,'0');
 
 async function api(route, data, params={}) {
@@ -95,7 +98,7 @@ function render() {
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===state.view));
   $('heading').textContent=views[state.view];
   const all=state.cases;
-  const summary={'Total cases':all.length,'Awaiting review':all.filter(c=>statusOf(c)==='requested').length,
+  const summary={'Total cases':all.length,'Awaiting review':all.filter(c=>['requested','under_review','pending_admin_approval'].includes(statusOf(c))).length,
     'Open disputes':all.filter(c=>statusOf(c)==='disputed').length,'Awaiting payout':all.filter(c=>c.status==='approved').length};
   $('metrics').innerHTML=Object.entries(summary).map(([k,v])=>'<div class="metric"><span>'+k+'</span><strong>'+v+'</strong></div>').join('');
   $('listTitle').textContent={all:'All cases',disputes:'Dispute records',refunds:'Refund queue & history',approvals:'Requests awaiting a decision'}[state.view];
@@ -115,12 +118,59 @@ function openDialog(html) {
 function newCase() {
   const items = order ? state.items.filter(item => item.order_no === order) : state.items;
   if (!items.length) {
-    openDialog('<h2>File a request</h2><p>No eligible purchases. A delivered, paid item can have one case.</p>'); return;
+    openDialog('<h2>File a request</h2><p>No delivered purchases have a refundable balance available for a new request.</p>'); return;
   }
   const opts=items.map(i=>'<option value="'+Number(i.id)+'">'+esc(i.order_no+' · '+i.product_name)+'</option>').join('');
-  const reasons=state.reasons.map(r=>'<option>'+esc(r)+'</option>').join('');
-  openDialog('<h2>File a request</h2><form id="requestForm"><label>Purchased item<select name="item" required>'+opts+'</select></label><input type="hidden" name="kind" value="return"><label>Reason<select name="reason" required>'+reasons+'</select></label><label>What happened?<textarea name="note" required maxlength="1000"></textarea></label><label>Product evidence (required)<input type="file" name="evidence" accept="image/jpeg,image/png" required><small>JPEG or PNG, up to 2 MB</small></label><button class="primary">Submit request</button></form>');
-  $('requestForm').onsubmit=event=>save(event,async form=>{
+  const reasons = state.reasons.map(reason => {
+    const label = reason === state.standard_reason ? 'Other order issue' : reason;
+    return '<option value="'+esc(reason)+'">'+esc(label)+'</option>';
+  }).join('');
+  openDialog('<h2>File a request</h2><form id="requestForm">'+
+    '<label>Purchased item<select name="item" required>'+opts+'</select></label>'+
+    '<input type="hidden" name="submission_key" value="'+crypto.randomUUID()+'">'+
+    '<label>Request type<select name="kind"><option value="return">Return and refund</option><option value="refund">Refund only</option></select></label>'+
+    '<label>Reason<select name="reason" required><option value="" disabled selected>Select a reason</option>'+reasons+'</select></label>'+
+    '<small id="standardRequestBlocker" hidden></small>'+
+    '<div id="standardConditions" hidden><label>'+
+    '<input type="checkbox" name="standard_conditions" value="1" disabled>'+
+    'I confirm the item is unused, unwashed and undamaged, with its original packaging, tags, manuals, accessories and freebies where applicable. '+
+    'The item and reason meet the <a href="/terms#return">standard return conditions</a>.</label></div>'+
+    '<label>Requested refund (PHP)<input type="number" name="requested_amount" min="0.01" step="0.01" required></label>'+
+    '<label>Item condition<select name="condition" required><option value="">Select a condition</option>'+
+    '<option value="as_received">In the condition it arrived in</option><option value="changed">Used or changed after delivery</option></select></label>'+
+    '<label>What happened?<textarea name="note" required maxlength="1000"></textarea></label>'+
+    '<label>Product evidence (required)<input type="file" name="evidence" accept="image/jpeg,image/png" required>'+
+    '<small>Photo or screenshot of the item, delivery, or issue. JPEG or PNG, up to 2 MB.</small></label>'+
+    '<label>Packaging evidence<input type="file" name="packaging_evidence" accept="image/jpeg,image/png">'+
+    '<small>Include a separate packaging photo for fragile items. JPEG or PNG, up to 2 MB.</small></label>'+
+    '<button class="primary">Submit request</button></form>');
+  const form = $('requestForm');
+  const item = form.elements.namedItem('item');
+  const reason = form.elements.namedItem('reason');
+  const confirmation = form.elements.namedItem('standard_conditions');
+  const standardOption = Array.from(reason.options).find(option => option.value === state.standard_reason);
+  function updateConditions() {
+    const selected = items[item.selectedIndex];
+    const blocker = selected?.standard_request_blocker;
+    standardOption.disabled = Boolean(blocker);
+    if (blocker && reason.value === state.standard_reason) reason.value = '';
+    const standard = reason.value === state.standard_reason;
+    $('standardRequestBlocker').hidden = !blocker;
+    $('standardRequestBlocker').textContent = blocker ? blocker+' You can still report a product issue.' : '';
+    $('standardConditions').hidden = !standard;
+    confirmation.disabled = !standard;
+    confirmation.required = standard;
+    confirmation.checked = false;
+  }
+  function updateItem() {
+    const amount = form.elements.namedItem('requested_amount');
+    amount.value = amount.max = items[item.selectedIndex].refundable_amount;
+    updateConditions();
+  }
+  item.onchange = updateItem;
+  reason.onchange = updateConditions;
+  updateItem();
+  form.onsubmit=event=>save(event,async form=>{
     const result=await api('submit',new FormData(form)); await reload(); await detail(result.id);
   });
 }
@@ -130,6 +180,8 @@ async function detail(id) {
     const c=await api('detail',null,{id});
     const fields={'Order':c.order_no,'Purchased item':c.product_name||'Order-level request','Customer':c.customer||'Unavailable',
       'Store':c.store||'Unavailable','Reason':c.reason,'Refund amount':money(c.refund_amount),'Submitted':c.requested_at};
+    if(c.approval_source) fields['Approval source']=title(c.approval_source);
+    if(c.automation_reason) fields['Evaluation']=c.automation_reason;
     if(c.external_reference) fields['Completed payout reference']=c.external_reference;
     const info=Object.entries(fields).map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('');
     const notes=c.history.map(e=>'<li><strong>'+esc(e.event)+'</strong><small>'+esc(e.name)+' · '+esc(e.created_at)+'</small><p>'+esc(e.note)+'</p></li>').join('');
@@ -137,14 +189,29 @@ async function detail(id) {
     const photos=c.evidence.map((p,i)=>'<a target="_blank" rel="noopener" href="api.php?route=photo&amp;id='+Number(id)+'&amp;photo='+Number(p)+'">View evidence '+(i+1)+'</a>').join(' ');
     const actions=c.actions.map(a=>'<option value="'+esc(a)+'">'+esc(labels[a])+'</option>').join('');
     const actionForm=actions?'<form id="actionForm"><h3>Update case</h3><label>Action<select name="action">'+actions+'</select></label>'+
-      (c.actions.includes('record')?'<small>Check the original payment and eligible amount before recording a completed payout. Mithi generates the payout reference when you save.</small>':'')+
+      (c.actions.includes('record')?'<label id="refundReferenceLabel">Confirmed transfer reference<input name="external_reference" maxlength="100"></label>':'')+
       '<label>Decision or response<textarea name="note" required maxlength="1000"></textarea></label><button class="primary">Save update</button></form>':'';
     openDialog('<h2>'+number(id)+'</h2><p>'+esc(title(c.kind))+' request · '+badge(c)+'</p><dl>'+info+'</dl><p>'+esc(c.description)+'</p>'+photos+
       (c.complaint?'<h3>Dispute record</h3><p>'+esc(c.complaint)+'</p><small>'+esc(c.resolution||'Awaiting support review')+'</small>':'')+
       '<h3>Case history</h3>'+(notes?'<ol class="history">'+notes+'</ol>':'<p>Imported case. Current status: '+esc(c.status)+'.</p>')+actionForm);
-    if(actions) $('actionForm').onsubmit=event=>save(event,async form=>{
-      await api('action',new FormData(form),{id}); await reload(); await detail(id);
-    });
+    if(actions) {
+      const form = $('actionForm');
+      const action = form.elements.namedItem('action');
+      const reference = form.elements.namedItem('external_reference');
+      if (reference) {
+        const updateReference = () => {
+          $('refundReferenceLabel').hidden = reference.disabled = action.value !== 'record';
+          reference.required = !reference.disabled;
+        };
+        action.onchange = updateReference;
+        updateReference();
+      }
+      form.onsubmit=event=>save(event,async form=>{
+        const data = new FormData(form);
+        data.append('payout_attempt', c.payout_attempt);
+        await api('action',data,{id}); await reload(); await detail(id);
+      });
+    }
   } catch(error) { openDialog('<h2>Case unavailable</h2>'); $('dialogError').textContent=error.message; }
 }
 async function save(event, work) {

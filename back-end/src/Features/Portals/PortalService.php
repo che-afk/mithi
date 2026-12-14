@@ -16,6 +16,8 @@ final class PortalService
         $options = [];
         $orderPayment = '(SELECT pm.method FROM payments pm WHERE pm.order_id=o.id ORDER BY pm.id DESC LIMIT 1) AS payment_method';
         switch ($module) {
+            case 'refund-automation':
+                return (new RefundAutomationService($this->db))->configuration();
             case 'announcements':
                 $options['audiences'] = array_map(static fn(array $role): string => $role[1], PortalAccess::ROLES);
                 $rows = $this->listRows("SELECT a.id,a.title,a.message,a.audience,a.created_at,u.name AS author,
@@ -140,6 +142,9 @@ final class PortalService
     public function update(string $module, array $input): array
     {
         PortalAccess::requireModule($this->user['role'], $module);
+        if ($module === 'refund-automation') {
+            return (new RefundAutomationService($this->db))->update($input, (int) $this->user['id']);
+        }
         $action = (string)($input['action'] ?? '');
         $id = (int)($input['id'] ?? 0);
         try {

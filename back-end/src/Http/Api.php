@@ -4,9 +4,9 @@ final class Api
 {
     private const MAX_EVIDENCE_BYTES = 2 * 1024 * 1024;
 
-    private function upload(): ?array
+    private function upload(string $field): ?array
     {
-        $file = $_FILES['evidence'] ?? null;
+        $file = $_FILES[$field] ?? null;
         if ($file === null || ($file['error'] ?? null) === UPLOAD_ERR_NO_FILE) {
             return null;
         }
@@ -127,7 +127,7 @@ final class Api
             }
             $data=match ($route) {
                 'overview'=>$cases->overview(),'detail'=>$cases->detail($id),
-                'submit'=>['id'=>$cases->submit($_POST,$this->upload())],
+                'submit'=>$cases->submit($_POST,$this->upload('evidence'),$this->upload('packaging_evidence')),
                 'action'=>$cases->transition($id,(string)($_POST['action'] ?? ''),$_POST),
                 default=>throw new HttpError('Unknown route.',404),
             };

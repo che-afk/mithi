@@ -28,8 +28,11 @@ $db->transaction(function () use ($db, $accounts) {
         ['Woven basket', 560, 'woven-basket', 'cod'],
         ['Ceramic planter', 390, 'ceramic-planter', 'cod'],
     ];
+    $db->query("INSERT INTO categories(name,slug) VALUES ('Ceramics','ceramics') ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)");
+    $ceramics = $db->id();
     foreach ($products as $i => [$product, $price, $photo, $paymentMethod]) {
-        $db->query('INSERT INTO products(store_id,name,slug,base_price) VALUES (?,?,?,?)',[$store,$product,"m10-demo-$i",$price]);
+        $db->query('INSERT INTO products(store_id,category_id,name,slug,base_price) VALUES (?,?,?,?,?)',
+            [$store,$i === 5 ? $ceramics : null,$product,"m10-demo-$i",$price]);
         $pid=$db->id();
         $db->query(
             'INSERT INTO product_images (product_id, url, alt) VALUES (?, ?, ?)',
@@ -44,8 +47,8 @@ $db->transaction(function () use ($db, $accounts) {
         $order=$db->id();
         $db->query("INSERT INTO payments(order_id,method,amount,status,paid_at) VALUES (?,?,?,?,IF(?='refunded',NOW(),NULL))",
             [$order,$paymentMethod,$price,$paymentStatus,$paymentStatus]);
-        $db->query('INSERT INTO order_items(order_id,product_id,product_name,unit_price,quantity,subtotal) VALUES (?,?,?,?,1,?)',
-            [$order,$pid,$product,$price,$price]);
+        $db->query('INSERT INTO order_items(order_id,product_id,product_name,unit_price,quantity,subtotal,refund_category_id) VALUES (?,?,?,?,1,?,?)',
+            [$order,$pid,$product,$price,$price,$i === 5 ? $ceramics : null]);
         $item=$db->id();
         if ($i>=4) continue;
         $state=['requested','approved','rejected','refunded'][$i];

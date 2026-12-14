@@ -87,8 +87,8 @@ textarea { resize: vertical; min-height: 96px; }
 .table-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 13px; border-top: 1px solid var(--border); color: var(--muted); font-size: .82rem; }
 .pagination { display: flex; gap: 6px; }
 .badge { display: inline-flex; padding: 3px 8px; border-radius: 5px; font-size: .78rem; font-weight: 650; white-space: nowrap; color: var(--mithi-slate); background: var(--mithi-cream); }
-.badge[data-state="active"], .badge[data-state="paid"], .badge[data-state="delivered"], .badge[data-state="resolved"] { color: #265744; background: #e0eee5; }
-.badge[data-state="pending"], .badge[data-state="open"], .badge[data-state="unread"], .badge[data-state="reported"], .badge[data-state="unpaid"] { color: #714d11; background: #f8edda; }
+.badge[data-state="auto_approved"], .badge[data-state="approved"], .badge[data-state="refunded"], .badge[data-state="active"], .badge[data-state="paid"], .badge[data-state="delivered"], .badge[data-state="resolved"] { color: #265744; background: #e0eee5; }
+.badge[data-state="under_review"], .badge[data-state="pending_admin_approval"], .badge[data-state="processing"], .badge[data-state="pending"], .badge[data-state="open"], .badge[data-state="unread"], .badge[data-state="reported"], .badge[data-state="unpaid"] { color: #714d11; background: #f8edda; }
 .badge[data-state="suspended"], .badge[data-state="failed"], .badge[data-state="cancelled"] { color: #81382e; background: #f8e2dd; }
 dialog { border: 1px solid var(--border); border-radius: 12px; color: var(--text); background: var(--surface); padding: 18px; width: min(94vw, 580px); max-height: 88vh; overflow: auto; }
 dialog.wide { width: min(94vw, 920px); }

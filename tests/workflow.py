@@ -3,12 +3,12 @@ import base64
 import http.cookiejar
 import json
 import os
-import re
 import struct
 import zlib
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 SITE = os.environ.get('TEST_URL')
 EMPLOYEE_SITE = os.environ.get('TEST_EMPLOYEE_URL', SITE or 'http://127.0.0.1:8080').rstrip('/')
@@ -92,7 +92,8 @@ customer, seller, support, finance, admin = map(Client, ['customer','seller','su
 admin_portal = admin.send('portal')
 assert {entry['key'] for entry in admin_portal['roles']} == {'admin'}
 assert {module['key'] for module in admin_portal['modules']} == {
-    'transactions', 'financial-reports', 'disputes', 'refund-approval', 'announcements', 'staff-accounts',
+    'transactions', 'financial-reports', 'disputes', 'refund-approval', 'refund-automation', 'refund-automation-logs',
+    'announcements', 'staff-accounts',
 }
 for module in ('seller-approvals', 'seller-accounts', 'storefronts', 'checkout',
                'categories', 'subcategories', 'brands', 'attributes', 'tags'):
@@ -101,6 +102,16 @@ for module in ('seller-approvals', 'seller-accounts', 'storefronts', 'checkout',
 for employee in (support, finance):
     assert {entry['key'] for entry in employee.send('portal')['roles']} == {'support', 'finance'}
     employee.send('portal-list', status=403, module='financial-reports')
+    employee.send('portal-list', status=403, module='refund-automation')
+    employee.send('portal-update', {'action': 'update-policy'}, 403, module='refund-automation')
+
+configuration = admin.send('portal-list', module='refund-automation')
+ceramics = next(row for row in configuration['rows'] if row['name'] == 'Ceramics')
+assert ceramics['effective_profile'] == 'fragile'
+policy = dict(action='update-policy', is_enabled=1, automatic_limit='500.00', support_limit='500.00',
+              recent_request_limit=25, **{'eligible_reasons[]': 'Damaged item'})
+admin.send('portal-update', dict(policy, support_limit='499.99'), 422, module='refund-automation')
+admin.send('portal-update', policy, module='refund-automation')
 demo_payments = {row['order_no']: row for row in finance.send('portal-list', module='payments')['rows']}
 for order_no in ('M10-DEMO-5', 'M10-DEMO-6'):
     payment = demo_payments[order_no]
@@ -109,16 +120,22 @@ for order_no in ('M10-DEMO-5', 'M10-DEMO-6'):
     assert verified['reference'].startswith('MITHI-PAYMENT-')
 items = customer.send('overview')['items']
 assert len(items) == 2, 'Both requests should be eligible after Finance verifies their payments.'
-item = items[0]['id']
+items = {item['order_no']: item['id'] for item in items}
+item = items['M10-DEMO-5']
 data = dict(item=item, kind='return', reason='Damaged item', note='Handle cracked on arrival.')
-def file_request(data, photo, expected_status=200):
+def file_request(data, photo, expected_status=200, packaging=None):
     parts = [
         '--fixture\r\nContent-Disposition: form-data; name="' + key + '"\r\n\r\n' + str(value) + '\r\n'
         for key, value in data.items()
     ]
-    body = (''.join(parts).encode()
-            + b'--fixture\r\nContent-Disposition: form-data; name="evidence"; filename="item.png"\r\n'
-            + b'Content-Type: image/png\r\n\r\n' + photo + b'\r\n--fixture--\r\n')
+    uploads = [('evidence', photo)]
+    if packaging is not None:
+        uploads.append(('packaging_evidence', packaging))
+    body = ''.join(parts).encode()
+    for field, image in uploads:
+        body += (f'--fixture\r\nContent-Disposition: form-data; name="{field}"; filename="item.png"\r\n'
+                 'Content-Type: image/png\r\n\r\n').encode() + image + b'\r\n'
+    body += b'--fixture--\r\n'
     request = urllib.request.Request(customer.api + 'route=submit', data=body, headers={
         'Content-Type': 'multipart/form-data; boundary=fixture',
         'X-CSRF-Token': customer.token,
@@ -140,6 +157,8 @@ png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 text_chunk = b'tEXtComment\x00' + b'x' * (1536 * 1024)
 png = png[:-12] + struct.pack('>I', len(text_chunk) - 4) + text_chunk + struct.pack('>I', zlib.crc32(text_chunk)) + png[-12:]
 case = file_request(data, png)['id']
+assert admin.send('detail', id=case)['automation_result'] == 'admin_review'
+admin.send('portal-update', dict(policy, support_limit='3000.00'), module='refund-automation')
 photo = customer.send('detail',id=case)['evidence'][0]
 assert seller.http.open(seller.api+urllib.parse.urlencode(dict(route='photo',id=case,photo=photo))).read()==png
 file_request(data, png, 409)
@@ -155,23 +174,62 @@ support.act(case,'support-note')
 support.act(case,'escalate')
 admin.act(case,'reject')
 customer.act(case,'dispute',409)
-# A second request exercises the approval and finance workflow.
-data.update(item=items[1]['id'],kind='refund')
-other = file_request(data, png)['id']
+def distinct_photo(label):
+    chunk = b'tEXtComment\x00' + label.encode()
+    return png[:-12] + struct.pack('>I',len(chunk)-4) + chunk + struct.pack('>I',zlib.crc32(chunk)) + png[-12:]
+
+# A fragile item with one photo requires review. Finance can confirm only a started payout.
+data.update(item=items['M10-DEMO-6'], kind='refund', condition='as_received', requested_amount='100.00')
+other = file_request(data, distinct_photo('manual item'))['id']
+detail = admin.send('detail', id=other)
+assert detail['automation_result'] == 'support_review' and 'packaging' in detail['automation_reason']
 finance.act(other,'record',409)
 support.act(other,'escalate')
 support.act(other,'approve',409)
+assert admin.send('detail', id=other)['workflow_status'] == 'pending_admin_approval'
 admin.act(other,'approve')
 assert admin.send('detail',id=case)['status']=='rejected'
-finance.act(other,'record')
+finance.act(other, 'start-payout', payout_attempt=0)
+finance.act(other, 'record', 422, payout_attempt=1)
+finance.act(other, 'record', payout_attempt=1, external_reference='DEMO-CONFIRMED-MANUAL')
 finished = admin.send('detail',id=other)
-assert finished['status']=='refunded' and len(finished['history'])==4
-assert re.fullmatch(rf'MITHI-PAYOUT-{other}-[0-9A-F]{{12}}', finished['external_reference'])
-finance.act(other,'record',409)
+assert finished['status'] == 'refunded' and finished['approval_source'] == 'administrator'
+assert finished['external_reference'] == 'DEMO-CONFIRMED-MANUAL'
+finance.act(other,'record',409,payout_attempt=1)
 assert admin.send('detail',id=other)['external_reference'] == finished['external_reference']
+
+remaining = next(item for item in customer.send('overview')['items'] if item['order_no'] == 'M10-DEMO-6')
+assert float(remaining['refundable_amount']) == 290
+data['submission_key'] = str(uuid.uuid4())
+file_request(dict(data, requested_amount='290.01'), distinct_photo('item'), 422)
+approved = file_request(data, distinct_photo('item'), packaging=distinct_photo('packaging'))
+assert approved['workflow_status'] == 'auto_approved' and approved['approval_source'] == 'system'
+automatic = approved['id']
+assert file_request(data, distinct_photo('item'), packaging=distinct_photo('packaging'))['id'] == automatic
+detail = customer.send('detail', id=automatic)
+assert detail['external_reference'] is None and len(detail['evidence']) == 2
+assert detail['history'][-1]['name'] == 'System' and 'automation_reason' not in detail
+support.act(automatic, 'escalate', 409)
+finance.act(automatic, 'start-payout', payout_attempt=0)
+admin.act(automatic, 'override', 409)
+assert customer.send('detail', id=automatic)['workflow_status'] == 'processing'
+finance.act(automatic, 'fail-payout', payout_attempt=1)
+assert customer.send('detail', id=automatic)['workflow_status'] == 'failed'
+finance.act(automatic, 'start-payout', payout_attempt=1)
+finance.act(automatic, 'record', 409, payout_attempt=1, external_reference='STALE-ATTEMPT')
+finance.act(automatic, 'record', 409, payout_attempt=2, external_reference='DEMO-CONFIRMED-MANUAL')
+finance.act(automatic, 'record', payout_attempt=2, external_reference='DEMO-CONFIRMED-AUTOMATIC')
+assert customer.send('detail', id=automatic)['workflow_status'] == 'refunded'
+assert file_request(data, distinct_photo('item'), packaging=distinct_photo('packaging'))['id'] == automatic
+
+data['submission_key'] = str(uuid.uuid4())
+overridden = file_request(data, distinct_photo('final item'), packaging=distinct_photo('final packaging'))['id']
+admin.act(overridden, 'override')
+assert customer.send('detail', id=overridden)['workflow_status'] == 'rejected'
+assert admin.send('detail', id=overridden)['automation_result'] == 'auto_approved'
 customer.send('logout',{})
 assert customer.send('session')['user'] is None
 customer.send('overview',status=401)
 seller.token='invalid'
 seller.send('logout',{},403)
-print('PASS: five roles, evidence, both request types, dispute, history, payout, duplicate and CSRF checks.')
+print('PASS: five roles, automation policy, manual and automatic approvals, evidence, disputes, partial refunds, payout retry, idempotency, and CSRF.')

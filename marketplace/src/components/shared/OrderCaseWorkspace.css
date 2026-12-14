@@ -101,6 +101,8 @@
 .case-request-form :is(input, select, textarea) { min-width: 0; width: 100%; }
 .case-request-form textarea { min-height: 100px; resize: vertical; }
 .case-request-form small { color: var(--muted); font-weight: 400; }
+.case-request-form .case-request-conditions { grid-template-columns: auto 1fr; align-items: start; font-weight: 400; }
+.case-request-form .case-request-conditions input { width: auto; margin-top: 4px; }
 .case-request-form button { justify-self: start; }
 .case-request-confirmation { padding: 10px 12px; border-radius: 8px; background: #e6f6ec; color: #226b4f; }
 .case-request-confirmation a { font-weight: 650; text-decoration: underline; }

@@ -97,6 +97,9 @@ th { background: var(--mithi-cream); color: var(--mithi-slate); font-size: .76re
 .badge { display: inline-block; padding: .23rem .52rem; border-radius: 5px; background: #f8edda; color: #72500c; font-size: .76rem; font-weight: 650; }
 .approved { background: #e0eee5; color: #265744; }
 .rejected, .disputed { background: #f8e2dd; color: #83392c; }
+.auto_approved { background: #e0eee5; color: #265744; }
+.processing, .under_review, .pending_admin_approval { background: #f8edda; color: #714d11; }
+.failed { background: #f8e2dd; color: #81382e; }
 .refunded { background: #e0e8f2; color: #314b69; }
 #count, #message { color: var(--mithi-slate); font-size: .85rem; }
 #message:not(:empty) { padding: .85rem 1rem; }

@@ -72,8 +72,22 @@ const POLICIES = [
     label: 'Return Policy',
     title: 'Returns & Refunds',
     heading: 'Returns and Refunds',
+    updated: 'December 2026',
     sections: [
-      { id: 'eligibility', title: 'Return Eligibility', body: 'You may request a return within 7 days of delivery if an item arrives damaged, defective, or noticeably different from its listing.' },
+      { id: 'eligibility', title: 'Standard Return Window', body: 'File standard requests for eligible order issues within 7 days of delivery. Mithi declines change-of-mind requests, including choosing the wrong size or finding a lower price.' },
+      { id: 'condition', title: 'Item Condition', body: 'For standard returns, keep the item unused, unwashed, and undamaged. Include its original packaging and any tags, manuals, accessories, and freebies that came with it.' },
+      { id: 'proof-of-purchase', title: 'Proof of Purchase', body: 'Select the completed purchase in your Mithi account. Your digital order confirmation serves as proof of purchase. Describe the issue and attach supporting evidence.' },
+      { id: 'exclusions', title: 'Excluded Items', body: 'Perishable goods, personal care and hygiene items, intimate apparel, customized items, and digital downloads are excluded from standard returns. You can report defects, damage on arrival, or other problems with these products.' },
+      {
+        id: 'consumer-rights',
+        title: 'Defects and Consumer Rights',
+        body: 'Report defects, damage on arrival, missing parts, wrong items, or items that differ from the listing even after the standard window. Applicable remedies can include repair, replacement, or refund under Philippine consumer law.',
+        sources: [
+          { label: 'DTI consumer guidance', url: 'https://fairtrade.dti.gov.ph/faq/is-no-return-no-exchange-policy-allowed/' },
+          { label: 'Consumer Act of the Philippines', url: 'https://lawphil.net/statutes/repacts/ra1992/ra_7394_1992.html' },
+          { label: 'Internet Transactions Act', url: 'https://lawphil.net/statutes/repacts/ra2023/ra_11967_2023.html' },
+        ],
+      },
       { id: 'refunds', title: 'Refund Processing', body: 'Approved refunds go back to your original payment method within 5–10 working days.' },
       { id: 'requests', title: 'Requesting Help', body: 'Open My Account, select Return/Refund, and choose an eligible completed purchase. Check Notifications for updates.' },
     ],
@@ -174,7 +188,7 @@ function TermsPage() {
           <article className="policy-reading-pane" ref={readingRef} aria-label={activePolicy.label || activePolicy.title}>
             <div className="policy-reading-content">
               <p className="policy-count">Policy {policyIndex + 1} of {POLICIES.length}: {activePolicy.label || activePolicy.title}</p>
-              <p className="policy-updated">Last updated: October 2026</p>
+              <p className="policy-updated">Last updated {activePolicy.updated || 'October 2026'}</p>
               <h2>{activePolicy.heading || activePolicy.title}</h2>
               <p className="policy-welcome">Welcome to Mithi ("we," "us," or "our").</p>
               {activePolicy.sections.map(section => (
@@ -186,6 +200,11 @@ function TermsPage() {
                 >
                   <h3>{section.title}</h3>
                   <p>{section.body}</p>
+                  {section.sources && (
+                    <ul className="policy-sources">
+                      {section.sources.map(source => <li key={source.url}><a href={source.url}>{source.label}</a></li>)}
+                    </ul>
+                  )}
                 </section>
               ))}
             </div>

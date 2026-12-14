@@ -56,11 +56,16 @@
               <input id="search" type="search" aria-label="Search cases" placeholder="Search cases or orders">
               <select id="status" aria-label="Filter by status">
                 <option value="">All statuses</option>
-                <option>Requested</option>
-                <option>Approved</option>
-                <option>Rejected</option>
-                <option>Refunded</option>
-                <option>Disputed</option>
+                <option value="requested">Requested</option>
+                <option value="under_review">Under review</option>
+                <option value="pending_admin_approval">Pending Administrator approval</option>
+                <option value="auto_approved">Automatically approved</option>
+                <option value="approved">Approved</option>
+                <option value="processing">Payout processing</option>
+                <option value="failed">Payout failed</option>
+                <option value="rejected">Rejected</option>
+                <option value="refunded">Refunded</option>
+                <option value="disputed">Disputed</option>
               </select>
               <button type="button" id="exportReport">Export report</button>
               <button type="button" id="refresh" title="Reload case register" aria-label="Reload case register">↻</button>

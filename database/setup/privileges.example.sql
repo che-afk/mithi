@@ -6,7 +6,7 @@ GRANT SELECT, UPDATE (brand) ON mithi_v2.products TO 'module10_app'@'localhost';
 GRANT SELECT ON mithi_v2.order_items TO 'module10_app'@'localhost';
 GRANT SELECT, UPDATE (payment_status) ON mithi_v2.orders TO 'module10_app'@'localhost';
 GRANT SELECT, UPDATE (status,reference,paid_at) ON mithi_v2.payments TO 'module10_app'@'localhost';
-GRANT SELECT, INSERT, UPDATE (status,resolved_at) ON mithi_v2.returns TO 'module10_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE (status,resolved_at,approval_source,payout_status,payout_attempt) ON mithi_v2.returns TO 'module10_app'@'localhost';
 GRANT SELECT, INSERT ON mithi_v2.m10_details TO 'module10_app'@'localhost';
 GRANT SELECT, INSERT ON mithi_v2.m10_evidence TO 'module10_app'@'localhost';
 GRANT SELECT, INSERT ON mithi_v2.m10_events TO 'module10_app'@'localhost';
@@ -14,6 +14,10 @@ GRANT SELECT, INSERT, UPDATE (complaint,opened_at,resolution,resolved_at) ON mit
 GRANT SELECT, INSERT ON mithi_v2.m10_payouts TO 'module10_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE (is_read) ON mithi_v2.notifications TO 'module10_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON mithi_v2.login_attempts TO 'module10_app'@'localhost';
+
+GRANT SELECT, UPDATE ON mithi_v2.m10_refund_settings TO 'module10_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON mithi_v2.m10_refund_category_rules TO 'module10_app'@'localhost';
+GRANT SELECT, INSERT ON mithi_v2.m10_refund_evaluations TO 'module10_app'@'localhost';
 
 -- Staff portal tables and catalog access.
 GRANT SELECT, INSERT, UPDATE ON mithi_v2.categories TO 'module10_app'@'localhost';

@@ -7,7 +7,8 @@ final class PortalAccess
         'support' => ['employee', 'Customer Support Staff', 'Review return/refund evidence, document disputes, add case notes, and escalate cases to the Administrator', ['announcements', 'notifications', 'tickets', 'complaints', 'inquiries', 'disputes']],
         'finance' => ['employee', 'Finance Staff', 'Monitor refund status, verify payout details, record completed refunds, and reconcile financial records', ['announcements', 'notifications', 'payments', 'commissions', 'earnings', 'refund-processing']],
         'admin' => ['administrator', 'Administrator', 'Decide escalated refund requests, oversee transactions and financial reports, publish announcements, and manage staff accounts', [
-            'transactions', 'financial-reports', 'disputes', 'refund-approval', 'announcements', 'staff-accounts',
+            'transactions', 'financial-reports', 'disputes', 'refund-approval', 'refund-automation', 'refund-automation-logs',
+            'announcements', 'staff-accounts',
         ]],
     ];
 
@@ -31,6 +32,8 @@ final class PortalAccess
         'inappropriate-content' => ['Inappropriate content', 'Review reports flagged for inappropriate content.', 'flag'],
         'transactions' => ['Transaction monitoring', 'Review order totals, payment status, and fulfillment status.', 'wallet'],
         'financial-reports' => ['Financial reports', 'Review monthly captures, recorded refunds, and commissions.', 'chart'],
+        'refund-automation' => ['Refund Automation Settings', 'Set refund thresholds, eligible reasons, and category profiles.', 'wallet'],
+        'refund-automation-logs' => ['Automated Refund Logs', 'Review the original decision and any subsequent staff actions.', 'file'],
         'refund-approval' => ['Refund approval', 'Review disputed refund requests and record an approval or rejection.', 'file'],
         'staff-accounts' => ['Manage staff accounts', 'View employees, create support and finance accounts, reset passwords, or deactivate accounts.', 'people'],
     ];

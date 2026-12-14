@@ -464,6 +464,7 @@ final class CheckoutProcessor
                     ci.unit_price,
                     p.id AS product_id,
                     p.name AS product_name,
+                    p.category_id AS refund_category_id,
                     p.status AS product_status,
                     p.store_id,
                     COALESCE(s.name, 'Mithi Seller') AS store_name,
@@ -625,9 +626,9 @@ final class CheckoutProcessor
 
             $itemStmt = $this->conn->prepare("
                 INSERT INTO order_items
-                    (id, order_id, product_id, variant_id, product_name, size, color, unit_price, quantity, subtotal)
+                    (id, order_id, product_id, variant_id, product_name, size, color, unit_price, quantity, subtotal, refund_category_id)
                 VALUES
-                    (:id, :order_id, :product_id, :variant_id, :product_name, :size, :color, :unit_price, :quantity, :subtotal)
+                    (:id, :order_id, :product_id, :variant_id, :product_name, :size, :color, :unit_price, :quantity, :subtotal, :refund_category_id)
             ");
             $stockStmt = $this->conn->prepare("
                 UPDATE inventory
@@ -658,6 +659,7 @@ final class CheckoutProcessor
                     'unit_price' => $item['unit_price'],
                     'quantity' => $item['quantity'],
                     'subtotal' => $item['subtotal'],
+                    'refund_category_id' => $item['refund_category_id'],
                 ]);
 
                 $stockStmt->execute([
