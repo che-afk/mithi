@@ -275,10 +275,12 @@ function FileRequestForm({ item, reasons, standardReason, eligibility, onSubmit,
       <input type="hidden" name="item" value={item.id} />
       <input type="hidden" name="submission_key" value={requestKey} />
       <label>Request type
-        <select name="kind" required>
+        <select name="kind" required defaultValue="">
+          <option value="" disabled>Select a request type</option>
           <option value="return">Return and refund</option>
           <option value="refund">Refund only</option>
         </select>
+        <small>Refund-only requests can be approved automatically when they meet the Administrator’s limit and eligibility rules.</small>
       </label>
       <label>Reason
         <select name="reason" value={reason} onChange={event => setReason(event.target.value)} required>

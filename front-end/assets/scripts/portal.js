@@ -439,6 +439,8 @@ function promptAction(title, action, fields, row = {}) {
     details = '<p>Deactivate '+escapeHtml(name)+'? The account will lose access and its records will be preserved.</p>';
   } else if (['start-payout', 'fail-payout', 'record'].includes(action)) {
     details = recordRefundInstructions(row, action);
+  } else if (action === 'update-policy') {
+    details = '<p>The automatic approval limit applies to the requested refund. The Customer Support limit applies to the paid item value.</p>';
   } else if (action === 'verify') {
     details = '<p>Confirm that the payment or cash collection is complete. Mithi adds a reference when you verify the payment.</p>'+
       recordDetails(row, ['order_no', 'method', 'amount']);

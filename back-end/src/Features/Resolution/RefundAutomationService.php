@@ -63,7 +63,7 @@ final class RefundAutomationService
     {
         $profile = null;
         $visited = [];
-        while (isset($categories[$id]) && !isset($visited[$id])) {
+        while ($id !== null && isset($categories[$id]) && !isset($visited[$id])) {
             $visited[$id] = true;
             $category = $categories[$id];
             $default = null;
@@ -88,10 +88,11 @@ final class RefundAutomationService
         $categories = $this->categories();
         $rows = [];
         foreach ($categories as $id => $category) {
+            $parentId = $category['parent_id'];
             $rows[] = [
                 'id' => $id,
                 'name' => $category['name'],
-                'parent' => $categories[$category['parent_id']]['name'] ?? null,
+                'parent' => $parentId === null ? null : ($categories[$parentId]['name'] ?? null),
                 'profile' => $category['profile'] ?? 'inherit',
                 'effective_profile' => $this->classify($id, $categories),
             ];
@@ -149,12 +150,12 @@ final class RefundAutomationService
     ): array {
         $rules = $this->settings();
         $categories = $this->categories();
-        $profile = $this->classify($item['category_id'], $categories);
+        $categoryId = $item['category_id'];
+        $profile = $this->classify($categoryId, $categories);
         $priority = $profile === 'perishable';
-        $categoryName = $categories[$item['category_id']]['name'] ?? null;
+        $categoryName = $categoryId === null ? null : ($categories[$categoryId]['name'] ?? null);
         $hash = hash('sha256', $photo[1]);
         $itemValue = self::cents($item['amount']);
-        $value = max($amount, $itemValue);
         $activity = $this->db->query('SELECT COUNT(*) FROM returns
             WHERE user_id=? AND requested_at>=CURRENT_TIMESTAMP - INTERVAL 30 DAY', [$customerId])->fetchColumn();
         $reusedPhoto = $this->db->query('SELECT 1 FROM m10_refund_evaluations
@@ -162,7 +163,7 @@ final class RefundAutomationService
         $packagingValid = $packaging !== null && hash('sha256', $packaging[1]) !== $hash;
 
         $adminReason = match (true) {
-            $value > self::cents($rules['support_limit']) => 'The paid item value exceeds the Customer Support limit.',
+            $itemValue > self::cents($rules['support_limit']) => 'The paid item value exceeds the Customer Support limit.',
             $profile === 'electronics' => 'This category requires additional verification and Administrator review.',
             $reusedPhoto !== false => 'The product photo matches evidence on a recent request.',
             $activity >= (int) $rules['recent_request_limit'] => 'The customer reached the recent refund request limit.',
@@ -171,7 +172,7 @@ final class RefundAutomationService
         $supportReason = match (true) {
             !(bool) $rules['is_enabled'] => 'Automatic approval is disabled.',
             $kind !== 'refund' => 'A return request requires review of the item and return arrangements.',
-            $value > self::cents($rules['automatic_limit']) => 'The paid item value exceeds the automatic approval limit.',
+            $amount > self::cents($rules['automatic_limit']) => 'The requested refund exceeds the automatic approval limit.',
             !isset(self::PROFILE_REASONS[$profile]) => 'The category requires manual review.',
             !in_array($reason, self::PROFILE_REASONS[$profile], true) || !in_array($reason, $rules['eligible_reasons'], true)
                 => 'The selected reason requires review under the category policy.',
@@ -184,7 +185,7 @@ final class RefundAutomationService
         $decision = $adminReason !== null ? 'admin_review' : ($supportReason !== null ? 'support_review' : 'auto_approved');
         return [
             'decision' => $decision,
-            'reason' => $adminReason ?? $supportReason ?? 'Eligible category, paid item value, reason, validated evidence upload, and payment record.',
+            'reason' => $adminReason ?? $supportReason ?? 'The requested refund is within the automatic approval limit and meets the eligibility requirements.',
             'category' => $categoryName,
             'profile' => $profile,
             'priority' => (int) $priority,

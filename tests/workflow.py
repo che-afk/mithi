@@ -200,11 +200,15 @@ assert admin.send('detail',id=other)['external_reference'] == finished['external
 
 remaining = next(item for item in customer.send('overview')['items'] if item['order_no'] == 'M10-DEMO-6')
 assert float(remaining['refundable_amount']) == 290
+# The requested P100 meets the new limit even though the paid item value is higher.
+admin.send('portal-update', dict(policy, support_limit='3000.00', automatic_limit='100.00'), module='refund-automation')
 data['submission_key'] = str(uuid.uuid4())
 file_request(dict(data, requested_amount='290.01'), distinct_photo('item'), 422)
 approved = file_request(data, distinct_photo('item'), packaging=distinct_photo('packaging'))
 assert approved['workflow_status'] == 'auto_approved' and approved['approval_source'] == 'system'
 automatic = approved['id']
+logged = admin.send('detail', id=automatic)
+assert float(logged['automatic_limit']) == 100 and float(logged['refundable_item_value']) > 100
 assert file_request(data, distinct_photo('item'), packaging=distinct_photo('packaging'))['id'] == automatic
 detail = customer.send('detail', id=automatic)
 assert detail['external_reference'] is None and len(detail['evidence']) == 2
