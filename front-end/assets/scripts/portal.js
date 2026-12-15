@@ -298,12 +298,17 @@ function filteredRows() {
     (!role || (role === 'all-employees' ? Object.hasOwn(state.options.roles, row.role) : row.role === role)) &&
     (!term || Object.keys(row).some(key => display(key,row).toLowerCase().includes(term))));
 }
+function recordLabel(field) {
+  if (state.module.key === 'refund-automation' && field === 'parent') return 'Category';
+  return labels[field] || human(field);
+}
+
 function renderRecords() {
   const columns = modules[state.module.key];
   const rows = filteredRows();
   state.page = Math.min(state.page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const offset = state.page * pageSize;
-  $('recordColumns').innerHTML = columns.map(key => '<th scope="col">'+(labels[key] || human(key))+'</th>').join('')+
+  $('recordColumns').innerHTML = columns.map(key => '<th scope="col">'+recordLabel(key)+'</th>').join('')+
     '<th scope="col"><span class="sr-only">Record details</span></th>';
   $('recordRows').innerHTML = rows.slice(offset, offset+pageSize).map((row, index) =>
     '<tr>'+columns.map((key, i) => {
@@ -516,7 +521,7 @@ function openRecord(row) {
 }
 
 function recordDetails(row, columns) {
-  const details = columns.map(field => '<dt>'+escapeHtml(labels[field] || human(field))+'</dt><dd>'+
+  const details = columns.map(field => '<dt>'+escapeHtml(recordLabel(field))+'</dt><dd>'+
     escapeHtml(display(field, row))+'</dd>').join('');
   return '<dl class="dialog-details">'+details+'</dl>';
 }
